@@ -1,0 +1,21 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+      {
+        "label": "Open Kaleoz HTML",
+        "type": "shell",
+        "command": "start index.html",
+        "windows": {
+          "command": "start index.html"
+        },
+        "osx": {
+          "command": "open index.html"
+        },
+        "linux": {
+          "command": "xdg-open index.html"
+        },
+        "problemMatcher": []
+      }
+    ]
+  }
+  

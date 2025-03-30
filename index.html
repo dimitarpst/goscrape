@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<!-- node server.js -->
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Kaleoz Diamonds Data</title>
+    <link rel="stylesheet" href="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css">
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <link rel="stylesheet" href="https://cdn.datatables.net/1.11.5/css/jquery.dataTables.min.css">
+</head>
+<body>
+<div class="container mt-5">
+    <h1 class="mb-4">Kaleoz Diamonds Data</h1>
+
+    <div id="loading" class="text-center">
+        <div class="spinner-border text-primary" role="status">
+            <span class="sr-only">Loading...</span>
+        </div>
+        <p id="progressText" class="mt-2">Scraping data...</p>
+    </div>
+
+    <table class="table table-bordered table-striped" id="dataTable">
+        <thead class="thead-dark">
+            <tr>
+                <th>Item Name</th>
+                <th>Price (€)</th>
+                <th>Diamonds</th>
+                <th>Price per Diamond</th>
+                <th>Page</th>
+            </tr>
+        </thead>
+        <tbody id="dataBody">
+        </tbody>
+    </table>
+</div>
+
+<script src="https://cdn.datatables.net/1.11.5/js/jquery.dataTables.min.js"></script>
+
+<script>
+$(document).ready(function(){
+    const totalPages = 27;
+    let pagesFetched = 0; 
+
+    let table = $('#dataTable').DataTable({
+        paging: false,
+        searching: false,
+        info: false
+    });
+
+    for(let page = 1; page <= totalPages; page++){
+        fetchPage(page);
+    }
+
+    function fetchPage(page) {
+        $("#progressText").text(`Scraping page ${page} of ${totalPages}...`);
+
+        $.ajax({
+            url: "http://localhost:3000/scrapePage",
+            data: { page: page },
+            success: function(response) {
+                console.log(`Fetched page ${response.page} with ${response.items.length} items`);
+                appendData(response.page, response.items);
+                pagesFetched++;
+
+                $("#progressText").text(`Scraped ${pagesFetched} of ${totalPages} pages...`);
+
+                if (pagesFetched === totalPages) {
+                    $("#loading").fadeOut();
+                }
+            },
+            error: function(err) {
+                console.error(`Error fetching page ${page}`, err);
+                pagesFetched++;
+
+                if (pagesFetched === totalPages) {
+                    $("#loading").fadeOut();
+                }
+            }
+        });
+    }
+
+    function appendData(page, items) {
+        items.forEach(function(item) {
+            table.row.add([
+                item.itemName,
+                item.price,
+                item.diamonds,
+                item.pricePerDiamond,
+                page
+            ]).draw(false);
+        });
+    }
+});
+</script>
+</body>
+</html>
