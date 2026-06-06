@@ -137,6 +137,36 @@ export function SellerPage() {
     setSnapshotItems([])
   }, [gameId])
 
+  useEffect(() => {
+    const snapshotParam = searchParams.get("snapshot")
+    if (!snapshotParam) return
+    if (!snapshots.some((entry) => String(entry.id) === snapshotParam)) return
+
+    let cancelled = false
+    setSnapshotLoadingId(snapshotParam)
+
+    loadSnapshot(Number(snapshotParam))
+      .then((snapshot) => {
+        if (cancelled) return
+        setSnapshotItems(snapshot.items)
+        setViewingSnapshotId(snapshotParam)
+        setViewingSnapshotGameId(snapshot.gameId)
+      })
+      .catch((error) => {
+        if (cancelled) return
+        toast.error("Could not load snapshot", {
+          description: (error as Error).message,
+        })
+      })
+      .finally(() => {
+        if (!cancelled) setSnapshotLoadingId(null)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [searchParams, snapshots])
+
   const handleViewSnapshot = async (snapshotId: string) => {
     setSnapshotLoadingId(snapshotId)
     try {
@@ -399,7 +429,7 @@ export function SellerPage() {
                     variant={isActive ? "default" : "outline"}
                     className={
                       isActive
-                        ? "shadow-[0_0_20px_-6px_oklch(0.62_0.22_25_/_0.6)]"
+                        ? "shadow-[0_0_20px_-6px_color-mix(in_srgb,#ff7670_60%,transparent)]"
                         : ""
                     }
                     disabled={!isAvailable || showOverlay || gamesLoading}
@@ -463,7 +493,7 @@ export function SellerPage() {
               size="lg"
               onClick={() => void start()}
               disabled={showOverlay}
-              className="h-12 gap-2 px-8 text-base font-semibold shadow-[0_0_32px_-8px_oklch(0.62_0.22_25_/_0.7)]"
+              className="h-12 gap-2 px-8 text-base font-semibold shadow-[0_0_32px_-8px_color-mix(in_srgb,#ff7670_70%,transparent)]"
             >
               <Zap className="size-4" />
               {data.length > 0 && !showOverlay ? "Scrape again" : "Start scraping"}

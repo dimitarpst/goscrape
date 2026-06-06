@@ -6,6 +6,7 @@ const axios = require("axios");
 const path = require("path");
 const { JSDOM } = require("jsdom");
 const db = require("./db");
+const { handleChat } = require("./chat");
 
 const app = express();
 const PORT = 3000;
@@ -505,6 +506,19 @@ app.get("/api/snapshots/:snapshotId", async (req, res) => {
     }
 });
 
+app.post("/api/chat", async (req, res) => {
+    try {
+        const result = await handleChat(req.body);
+        res.json(result);
+    } catch (error) {
+        const status = error.status || 500;
+        if (status >= 500) {
+            console.error("Chat error:", error.message);
+        }
+        res.status(status).json({ error: error.message });
+    }
+});
+
 app.post("/api/sellers/:sellerId/snapshots/import", async (req, res) => {
     try {
         const snapshots = Array.isArray(req.body.snapshots)
@@ -546,11 +560,21 @@ async function startServer() {
 
         registerClientRoutes();
 
-        app.listen(PORT, () => {
+        const server = app.listen(PORT, () => {
             console.log(`🚀 Server running at http://localhost:${PORT}`);
             console.log(
                 `☁️ Supabase ready — ${sellerCount} seller(s), ${snapshots.length} Elitedias snapshot(s)`
             );
+        });
+
+        server.on("error", (error) => {
+            if (error.code === "EADDRINUSE") {
+                console.error(
+                    `Port ${PORT} is already in use. Stop the other server or run: npm run dev`
+                );
+                process.exit(1);
+            }
+            throw error;
         });
     } catch (error) {
         console.error("Failed to start server:", error.message);

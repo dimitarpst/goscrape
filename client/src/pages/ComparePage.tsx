@@ -216,12 +216,26 @@ export function ComparePage() {
             snapshotSortTime(a.createdAt, a.label),
         )
         setSnapshots(sorted)
-        setThenKey(String(sorted[1]?.id ?? sorted[0]?.id ?? ""))
-        setNowKey(String(sorted[0]?.id ?? ""))
+
+        const queryThen = searchParams.get("then")
+        const queryNow = searchParams.get("now")
+        const defaultNow = String(sorted[0]?.id ?? "")
+        const defaultThen = String(sorted[1]?.id ?? sorted[0]?.id ?? "")
+
+        setThenKey(
+          queryThen && sorted.some((s) => String(s.id) === queryThen)
+            ? queryThen
+            : defaultThen,
+        )
+        setNowKey(
+          queryNow && sorted.some((s) => String(s.id) === queryNow)
+            ? queryNow
+            : defaultNow,
+        )
       })
       .catch(console.error)
       .finally(() => setLoaded(true))
-  }, [gameId, sellerId])
+  }, [gameId, searchParams, sellerId])
 
   useEffect(() => {
     if (!thenKey || !nowKey || thenKey === nowKey) {

@@ -1,10 +1,10 @@
 {
-  "name": "elitedias-scraper",
+  "name": "goscrape",
   "version": "1.0.0",
   "main": "index.js",
   "scripts": {
     "start": "node server.js",
-    "dev": "concurrently \"node server.js\" \"npm run dev --prefix client\"",
+    "dev": "node scripts/free-dev-ports.js && concurrently \"node server.js\" \"npm run dev --prefix client\"",
     "build": "npm run build --prefix client",
     "test": "echo \"Error: no test specified\" && exit 1"
   },

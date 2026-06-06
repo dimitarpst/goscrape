@@ -1,4 +1,5 @@
 import { toast } from "sonner"
+import { BrandName } from "@/components/BrandName"
 import { AddSellerForm } from "@/components/AddSellerForm"
 import { SellerDoor } from "@/components/SellerDoor"
 import { Badge } from "@/components/ui/badge"
@@ -28,11 +29,11 @@ export function HomePage() {
     <div className="space-y-10">
       <div className="space-y-2">
         <h1 className="font-display text-4xl font-bold tracking-tight sm:text-5xl">
-          Pick a seller
+          Track every deal
         </h1>
         <p className="max-w-xl text-lg text-muted-foreground">
-          Scrape live Kaleoz listings, see true €/diamond instantly, and compare
-          snapshots in seconds.
+          <BrandName /> pulls live Kaleoz listings, shows true €/unit pricing,
+          and compares snapshots in seconds.
         </p>
       </div>
 

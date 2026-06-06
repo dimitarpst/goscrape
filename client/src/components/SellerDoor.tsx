@@ -12,7 +12,7 @@ export function SellerDoor({ seller, index }: SellerDoorProps) {
   return (
     <Link
       to={`/seller/${seller.sellerId}`}
-      className="group relative flex min-h-56 flex-col justify-between overflow-hidden rounded-2xl border border-border/80 bg-card/80 p-6 transition-all hover:border-primary/50 hover:bg-card hover:shadow-[0_0_40px_-12px_oklch(0.62_0.22_25_/_0.45)]"
+      className="group relative flex min-h-56 flex-col justify-between overflow-hidden rounded-2xl border border-border/80 bg-card/80 p-6 transition-all hover:border-primary/50 hover:bg-card hover:shadow-[0_0_40px_-12px_color-mix(in_srgb,#ff7670_45%,transparent)]"
     >
       <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-transparent via-primary/60 to-transparent opacity-0 transition-opacity group-hover:opacity-100" />
 

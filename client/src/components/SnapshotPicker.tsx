@@ -34,7 +34,7 @@ function SelectedSnapshotCard({
     <div
       className={`rounded-3xl border p-5 ${
         accent === "now"
-          ? "border-primary/50 bg-primary/5 shadow-[0_0_40px_-16px_oklch(0.62_0.22_25_/_0.5)]"
+          ? "border-primary/50 bg-primary/5 shadow-[0_0_40px_-16px_color-mix(in_srgb,#ff7670_50%,transparent)]"
           : "border-border/80 bg-muted/20"
       }`}
     >

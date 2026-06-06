@@ -139,7 +139,7 @@ export function DiamondCardGrid({
               key={`${item.itemName}-${item.page}-${index}`}
               className={`diamond-card animate-card-in rounded-3xl border p-5 ${
                 isBest
-                  ? "diamond-card--best border-primary/60 shadow-[0_0_48px_-12px_oklch(0.62_0.22_25_/_0.55)]"
+                  ? "diamond-card--best border-primary/60 shadow-[0_0_48px_-12px_color-mix(in_srgb,#ff7670_55%,transparent)]"
                   : "border-border/70 bg-card/70"
               }`}
               style={{ animationDelay: `${Math.min(index, 12) * 45}ms` }}
