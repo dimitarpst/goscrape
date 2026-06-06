@@ -3,8 +3,14 @@ import type { DiamondItem, Seller } from "@/types"
 export interface SnapshotSummary {
   id: number
   sellerId: string
+  gameId: string
+  gameName: string | null
   label: string
   createdAt: string
+}
+
+export interface SnapshotDetail extends SnapshotSummary {
+  items: DiamondItem[]
 }
 
 async function parseError(response: Response) {
@@ -35,22 +41,30 @@ export async function deleteSeller(sellerId: string) {
   if (!response.ok) await parseError(response)
 }
 
-export async function fetchSnapshots(sellerId: string) {
-  const response = await fetch(`/api/sellers/${sellerId}/snapshots`)
+export async function fetchSnapshots(sellerId: string, gameId?: string) {
+  const query = gameId ? `?gameId=${encodeURIComponent(gameId)}` : ""
+  const response = await fetch(`/api/sellers/${sellerId}/snapshots${query}`)
   if (!response.ok) await parseError(response)
   return response.json() as Promise<SnapshotSummary[]>
 }
 
-export async function saveSnapshot(sellerId: string, items: DiamondItem[]) {
+export async function saveSnapshot(
+  sellerId: string,
+  items: DiamondItem[],
+  gameId: string,
+  gameName?: string,
+) {
   const response = await fetch(`/api/sellers/${sellerId}/snapshots`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ items }),
+    body: JSON.stringify({ items, gameId, gameName }),
   })
   if (!response.ok) await parseError(response)
   return response.json() as Promise<{
     id: number
     label: string
+    gameId: string
+    gameName: string | null
     createdAt: string
     itemCount: number
   }>
@@ -59,6 +73,12 @@ export async function saveSnapshot(sellerId: string, items: DiamondItem[]) {
 export async function loadSnapshot(snapshotId: number) {
   const response = await fetch(`/api/snapshots/${snapshotId}`)
   if (!response.ok) await parseError(response)
-  const payload = (await response.json()) as { items: DiamondItem[] }
-  return payload.items
+  return response.json() as Promise<SnapshotDetail>
+}
+
+export async function deleteSnapshot(snapshotId: number) {
+  const response = await fetch(`/api/snapshots/${snapshotId}`, {
+    method: "DELETE",
+  })
+  if (!response.ok) await parseError(response)
 }

@@ -1,3 +1,4 @@
+import { getGameCurrencyLabels } from "@/lib/gameConfig"
 import { parsePpd } from "@/lib/format"
 import type { DiamondItem } from "@/types"
 
@@ -11,19 +12,20 @@ export type SortKey =
   | "name-asc"
   | "page-asc"
 
-export const SORT_OPTIONS: {
-  key: SortKey
-  label: string
-}[] = [
-  { key: "ppd-asc", label: "Best €/diamond" },
-  { key: "ppd-desc", label: "Worst €/diamond" },
-  { key: "diamonds-desc", label: "Most diamonds" },
-  { key: "diamonds-asc", label: "Fewest diamonds" },
-  { key: "price-asc", label: "Cheapest total" },
-  { key: "price-desc", label: "Most expensive" },
-  { key: "name-asc", label: "Name A–Z" },
-  { key: "page-asc", label: "Page order" },
-]
+export function getSortOptions(gameId: string) {
+  const labels = getGameCurrencyLabels(gameId)
+
+  return [
+    { key: "ppd-asc" as const, label: labels.sortBestLabel },
+    { key: "ppd-desc" as const, label: labels.sortWorstLabel },
+    { key: "diamonds-desc" as const, label: labels.sortMostLabel },
+    { key: "diamonds-asc" as const, label: labels.sortFewestLabel },
+    { key: "price-asc" as const, label: "Cheapest total" },
+    { key: "price-desc" as const, label: "Most expensive" },
+    { key: "name-asc" as const, label: "Name A–Z" },
+    { key: "page-asc" as const, label: "Page order" },
+  ]
+}
 
 function parseDiamonds(value: string) {
   const parsed = Number.parseInt(value, 10)

@@ -10,7 +10,7 @@ import {
   Trash2,
   Zap,
 } from "lucide-react"
-import { Link, useNavigate, useParams } from "react-router-dom"
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { toast } from "sonner"
 import { DiamondCardGrid } from "@/components/DiamondCardGrid"
 import { ScrapeOverlay } from "@/components/ScrapeOverlay"
@@ -25,8 +25,14 @@ import {
 } from "@/components/ui/select"
 import { useScraper } from "@/hooks/useScraper"
 import { useSellers } from "@/hooks/useSellers"
-import { fetchSnapshots, loadSnapshot, saveSnapshot } from "@/lib/api"
+import {
+  deleteSnapshot,
+  fetchSnapshots,
+  loadSnapshot,
+  saveSnapshot,
+} from "@/lib/api"
 import { formatSnapshotLong, formatSnapshotParts } from "@/lib/datetime"
+import { PGR_GAME_ID, PGR_GAME_NAME } from "@/lib/gameConfig"
 import { fetchSellerGames, sellerStoreUrl } from "@/lib/sellers"
 import {
   countHiddenMlItems,
@@ -49,6 +55,7 @@ import type { SnapshotSummary } from "@/lib/api"
 
 export function SellerPage() {
   const { sellerId = "" } = useParams()
+  const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const { sellers, loading, removeSeller } = useSellers()
   const savedRunRef = useRef<number | null>(null)
@@ -61,8 +68,14 @@ export function SellerPage() {
   const [showLargeMlPacks, setShowLargeMlPacks] = useState(false)
   const [snapshots, setSnapshots] = useState<SnapshotSummary[]>([])
   const [viewingSnapshotId, setViewingSnapshotId] = useState<string | null>(null)
+  const [viewingSnapshotGameId, setViewingSnapshotGameId] = useState<string | null>(
+    null,
+  )
   const [snapshotItems, setSnapshotItems] = useState<DiamondItem[]>([])
   const [snapshotLoadingId, setSnapshotLoadingId] = useState<string | null>(null)
+  const [snapshotDeletingId, setSnapshotDeletingId] = useState<string | null>(
+    null,
+  )
 
   const {
     data,
@@ -91,19 +104,26 @@ export function SellerPage() {
     fetchSellerGames(sellerId)
       .then((options) => {
         setGames(options)
+        const queryGameId = searchParams.get("gameId")
+        const queryGame = options.find((game) => game.id === queryGameId)
+        if (queryGame) {
+          setGameId(queryGame.id)
+          setShowGamePicker(queryGame.id !== DEFAULT_GAME_ID)
+          return
+        }
         const hasDefault = options.some((game) => game.id === DEFAULT_GAME_ID)
         setGameId(hasDefault ? DEFAULT_GAME_ID : (options[0]?.id ?? DEFAULT_GAME_ID))
       })
       .catch(() => setGames([]))
       .finally(() => setGamesLoading(false))
-  }, [seller, sellerId])
+  }, [searchParams, seller, sellerId])
 
   useEffect(() => {
     if (!sellerId) return
-    fetchSnapshots(sellerId)
+    fetchSnapshots(sellerId, gameId)
       .then(setSnapshots)
       .catch(() => setSnapshots([]))
-  }, [sellerId, isComplete, scrapeRunId])
+  }, [sellerId, gameId, isComplete, scrapeRunId])
 
   useEffect(() => {
     if (!isRunning) return
@@ -111,12 +131,19 @@ export function SellerPage() {
     setSnapshotItems([])
   }, [isRunning])
 
+  useEffect(() => {
+    setViewingSnapshotId(null)
+    setViewingSnapshotGameId(null)
+    setSnapshotItems([])
+  }, [gameId])
+
   const handleViewSnapshot = async (snapshotId: string) => {
     setSnapshotLoadingId(snapshotId)
     try {
-      const items = await loadSnapshot(Number(snapshotId))
-      setSnapshotItems(items)
+      const snapshot = await loadSnapshot(Number(snapshotId))
+      setSnapshotItems(snapshot.items)
       setViewingSnapshotId(snapshotId)
+      setViewingSnapshotGameId(snapshot.gameId)
     } catch (error) {
       toast.error("Could not load snapshot", {
         description: (error as Error).message,
@@ -128,8 +155,43 @@ export function SellerPage() {
 
   const clearSnapshotView = () => {
     setViewingSnapshotId(null)
+    setViewingSnapshotGameId(null)
     setSnapshotItems([])
   }
+
+  const handleDeleteSnapshot = async (snapshotId: string) => {
+    const snapshot = snapshots.find((entry) => String(entry.id) === snapshotId)
+    const label = snapshot
+      ? formatSnapshotParts(snapshot.createdAt, snapshot.label).long
+      : "this scrape"
+
+    if (!window.confirm(`Delete saved scrape from ${label}? This cannot be undone.`)) {
+      return
+    }
+
+    setSnapshotDeletingId(snapshotId)
+    try {
+      await deleteSnapshot(Number(snapshotId))
+      if (viewingSnapshotId === snapshotId) {
+        clearSnapshotView()
+      }
+      const updated = await fetchSnapshots(sellerId, gameId)
+      setSnapshots(updated)
+      toast.success("Scrape deleted")
+    } catch (error) {
+      toast.error("Could not delete scrape", {
+        description: (error as Error).message,
+      })
+    } finally {
+      setSnapshotDeletingId(null)
+    }
+  }
+
+  const selectedGame = games.find((game) => game.id === gameId)?.name
+  const isMobileLegends = gameId === DEFAULT_GAME_ID
+  const activeGameName =
+    selectedGame ??
+    (isMobileLegends ? DEFAULT_GAME_NAME : "Select game")
 
   useEffect(() => {
     if (!isComplete || dataRef.current.length === 0 || scrapeRunId === 0) return
@@ -137,12 +199,12 @@ export function SellerPage() {
 
     savedRunRef.current = scrapeRunId
 
-    void saveSnapshot(sellerId, dataRef.current)
+    void saveSnapshot(sellerId, dataRef.current, gameId, activeGameName)
       .then((saved) => {
         toast.success("Saved to history", {
           description: formatSnapshotLong(saved.createdAt, saved.label),
         })
-        fetchSnapshots(sellerId).then(setSnapshots).catch(() => {})
+        fetchSnapshots(sellerId, gameId).then(setSnapshots).catch(() => {})
       })
       .catch((error) => {
         savedRunRef.current = null
@@ -150,7 +212,7 @@ export function SellerPage() {
           description: (error as Error).message,
         })
       })
-  }, [isComplete, scrapeRunId, sellerId])
+  }, [activeGameName, gameId, isComplete, scrapeRunId, sellerId])
 
   const progress =
     status === "complete"
@@ -165,38 +227,50 @@ export function SellerPage() {
     navigate("/")
   }
 
-  const selectedGame = games.find((game) => game.id === gameId)?.name
-  const isMobileLegends = gameId === DEFAULT_GAME_ID
-  const activeGameName =
-    selectedGame ??
-    (isMobileLegends ? DEFAULT_GAME_NAME : "Select game")
   const showOverlay = isRunning || isPaused
   const usingAlternateGame = showGamePicker || !isMobileLegends
+
+  const sellerHasGame = (id: string) => games.some((game) => game.id === id)
+
+  const selectGame = (id: string) => {
+    setGameId(id)
+    setShowGamePicker(id !== DEFAULT_GAME_ID)
+    if (id === DEFAULT_GAME_ID) {
+      setShowLargeMlPacks(false)
+    }
+  }
+
+  const quickGames = [
+    { id: DEFAULT_GAME_ID, label: "Mobile Legends" },
+    { id: PGR_GAME_ID, label: "PGR" },
+  ] as const
 
   const sourceDeals = viewingSnapshotId ? snapshotItems : data
   const viewingSnapshot = snapshots.find(
     (snapshot) => String(snapshot.id) === viewingSnapshotId,
   )
+  const displayGameId = viewingSnapshotGameId ?? gameId
+  const displayIsMobileLegends = isMobileLegendsGame(displayGameId)
 
-  const globalDeals = useMemo(
-    () => filterGlobalItems(sourceDeals),
-    [sourceDeals],
-  )
+  const globalDeals = useMemo(() => {
+    if (!displayIsMobileLegends) return sourceDeals
+    return filterGlobalItems(sourceDeals)
+  }, [displayIsMobileLegends, sourceDeals])
 
   const displayedDeals = useMemo(() => {
-    if (!isMobileLegendsGame(gameId)) return globalDeals
+    if (!displayIsMobileLegends) return globalDeals
     return filterMobileLegendsItems(globalDeals, showLargeMlPacks)
-  }, [globalDeals, gameId, showLargeMlPacks])
+  }, [displayIsMobileLegends, globalDeals, showLargeMlPacks])
 
-  const hiddenRegionalDeals = useMemo(
-    () => countHiddenRegionalItems(sourceDeals),
-    [sourceDeals],
-  )
+  const hiddenRegionalDeals = useMemo(() => {
+    if (!displayIsMobileLegends) return 0
+    return countHiddenRegionalItems(sourceDeals)
+  }, [displayIsMobileLegends, sourceDeals])
 
   const hiddenMlDeals = useMemo(() => {
-    if (!isMobileLegendsGame(gameId)) return 0
+    if (!displayIsMobileLegends) return 0
     return countHiddenMlItems(globalDeals, showLargeMlPacks)
-  }, [globalDeals, gameId, showLargeMlPacks])
+  }, [displayIsMobileLegends, globalDeals, showLargeMlPacks])
 
   const showHistoryStrip =
     snapshots.length > 0 && (sourceDeals.length === 0 || viewingSnapshotId)
@@ -312,16 +386,38 @@ export function SellerPage() {
               </div>
             </div>
 
+            <div className="flex flex-wrap gap-2">
+              {quickGames.map((game) => {
+                const isActive = gameId === game.id
+                const isAvailable = sellerHasGame(game.id)
+
+                return (
+                  <Button
+                    key={game.id}
+                    type="button"
+                    size="sm"
+                    variant={isActive ? "default" : "outline"}
+                    className={
+                      isActive
+                        ? "shadow-[0_0_20px_-6px_oklch(0.62_0.22_25_/_0.6)]"
+                        : ""
+                    }
+                    disabled={!isAvailable || showOverlay || gamesLoading}
+                    title={
+                      game.id === PGR_GAME_ID ? PGR_GAME_NAME : DEFAULT_GAME_NAME
+                    }
+                    onClick={() => selectGame(game.id)}
+                  >
+                    {game.label}
+                  </Button>
+                )
+              })}
+            </div>
+
             {usingAlternateGame && (
               <Select
                 value={gameId}
-                onValueChange={(value) => {
-                  if (!value) return
-                  setGameId(value)
-                  if (value === DEFAULT_GAME_ID) {
-                    setShowGamePicker(false)
-                  }
-                }}
+                onValueChange={(value) => value && selectGame(value)}
                 disabled={
                   gamesLoading || isRunning || isPaused || games.length === 0
                 }
@@ -356,10 +452,7 @@ export function SellerPage() {
               <Button
                 variant="ghost"
                 className="h-12 px-4 text-muted-foreground"
-                onClick={() => {
-                  setGameId(DEFAULT_GAME_ID)
-                  setShowGamePicker(false)
-                }}
+                onClick={() => selectGame(DEFAULT_GAME_ID)}
                 disabled={showOverlay || gamesLoading}
               >
                 Back to Mobile Legends
@@ -391,7 +484,7 @@ export function SellerPage() {
             variant="outline"
             size="lg"
             className="gap-2"
-            render={<Link to={`/seller/${sellerId}/compare`} />}
+            render={<Link to={`/seller/${sellerId}/compare?gameId=${gameId}`} />}
           >
             <GitCompareArrows className="size-4" />
             Compare history
@@ -406,9 +499,24 @@ export function SellerPage() {
                 {formatSnapshotParts(viewingSnapshot.createdAt, viewingSnapshot.label).long}
               </span>
             </p>
-            <Button variant="ghost" size="sm" onClick={clearSnapshotView}>
-              Exit archive
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="destructive"
+                size="sm"
+                className="gap-1.5"
+                disabled={Boolean(snapshotDeletingId)}
+                onClick={() =>
+                  viewingSnapshotId &&
+                  void handleDeleteSnapshot(viewingSnapshotId)
+                }
+              >
+                <Trash2 className="size-3.5" />
+                Delete
+              </Button>
+              <Button variant="ghost" size="sm" onClick={clearSnapshotView}>
+                Exit archive
+              </Button>
+            </div>
           </div>
         )}
 
@@ -417,24 +525,30 @@ export function SellerPage() {
             snapshots={snapshots}
             selectedId={viewingSnapshotId}
             loadingId={snapshotLoadingId}
+            deletingId={snapshotDeletingId}
             onSelect={(id) => void handleViewSnapshot(id)}
+            onDelete={(id) => void handleDeleteSnapshot(id)}
           />
         )}
 
         {sourceDeals.length > 0 && (
           <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-border/60 bg-muted/20 px-4 py-3">
-            <Badge variant="secondary" className="gap-1.5 px-3 py-1">
-              <Globe className="size-3.5" />
-              Global only
-            </Badge>
-            {hiddenRegionalDeals > 0 && (
-              <span className="text-sm text-muted-foreground">
-                {hiddenRegionalDeals} regional listing
-                {hiddenRegionalDeals === 1 ? "" : "s"} hidden
-              </span>
+            {displayIsMobileLegends && (
+              <>
+                <Badge variant="secondary" className="gap-1.5 px-3 py-1">
+                  <Globe className="size-3.5" />
+                  Global only
+                </Badge>
+                {hiddenRegionalDeals > 0 && (
+                  <span className="text-sm text-muted-foreground">
+                    {hiddenRegionalDeals} regional listing
+                    {hiddenRegionalDeals === 1 ? "" : "s"} hidden
+                  </span>
+                )}
+              </>
             )}
 
-            {isMobileLegends && globalDeals.length > 0 && (
+            {displayIsMobileLegends && globalDeals.length > 0 && (
               <>
                 <Badge variant="secondary" className="gap-1.5 px-3 py-1">
                   <Filter className="size-3.5" />
@@ -464,6 +578,7 @@ export function SellerPage() {
 
         <DiamondCardGrid
           data={displayedDeals}
+          gameId={displayGameId}
           hasHistory={snapshots.length > 0}
         />
       </div>

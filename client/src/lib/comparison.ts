@@ -1,3 +1,4 @@
+import { isMobileLegendsGame } from "@/lib/gameConfig"
 import type { ComparisonRow, DiamondItem } from "@/types"
 
 function pctChange(before: number, after: number) {
@@ -24,7 +25,12 @@ export function getBuyerChangeClass(metric: BuyerMetric, change: string) {
   return improved ? "text-emerald-400" : "text-destructive"
 }
 
-export function getBuyerChangeLabel(metric: BuyerMetric, change: string) {
+export function getBuyerChangeLabel(
+  metric: BuyerMetric,
+  change: string,
+  unitSingular = "diamond",
+  unitPlural = "diamonds",
+) {
   const num = parseChangePercent(change)
   if (num === null) return "No data"
   if (num === 0) return "Unchanged"
@@ -33,14 +39,16 @@ export function getBuyerChangeLabel(metric: BuyerMetric, change: string) {
     metric === "diamonds" ? num > 0 : num < 0
 
   if (metric === "ppd") {
-    return improved ? `${Math.abs(num).toFixed(1)}% cheaper per diamond` : `${num.toFixed(1)}% pricier per diamond`
+    return improved
+      ? `${Math.abs(num).toFixed(1)}% cheaper per ${unitSingular}`
+      : `${num.toFixed(1)}% pricier per ${unitSingular}`
   }
   if (metric === "price") {
     return improved ? `${Math.abs(num).toFixed(1)}% cheaper total` : `${num.toFixed(1)}% pricier total`
   }
   return improved
-    ? `${num.toFixed(1)}% more diamonds`
-    : `${Math.abs(num).toFixed(1)}% fewer diamonds`
+    ? `${num.toFixed(1)}% more ${unitPlural}`
+    : `${Math.abs(num).toFixed(1)}% fewer ${unitPlural}`
 }
 
 export interface ComparisonSummary {
@@ -51,11 +59,17 @@ export interface ComparisonSummary {
   avgPpdChange: number | null
 }
 
-/** Stable key across snapshots — titles change formatting but diamond count does not. */
-export function getComparisonKey(item: DiamondItem): string {
-  const diamonds = Number.parseInt(item.diamonds, 10)
-  if (!Number.isNaN(diamonds)) return String(diamonds)
-  return item.itemName
+function normalizeItemName(name: string) {
+  return name.toUpperCase().replace(/[^A-Z0-9]/g, "")
+}
+
+/** ML matches by diamond count; other games match by listing title. */
+export function getComparisonKey(item: DiamondItem, gameId?: string): string {
+  if (!gameId || isMobileLegendsGame(gameId)) {
+    const diamonds = Number.parseInt(item.diamonds, 10)
+    if (!Number.isNaN(diamonds)) return String(diamonds)
+  }
+  return normalizeItemName(item.itemName)
 }
 
 export function buildComparisonSummary(rows: ComparisonRow[]): ComparisonSummary {
@@ -91,14 +105,15 @@ function getChangeClass(change: string) {
 export function buildComparison(
   snapshot1: DiamondItem[],
   snapshot2: DiamondItem[],
+  gameId?: string,
 ): ComparisonRow[] {
   const snapshot1Map = Object.fromEntries(
-    snapshot1.map((item) => [getComparisonKey(item), item]),
+    snapshot1.map((item) => [getComparisonKey(item, gameId), item]),
   )
 
   return snapshot2
     .map((item2) => {
-      const item1 = snapshot1Map[getComparisonKey(item2)]
+      const item1 = snapshot1Map[getComparisonKey(item2, gameId)]
       if (!item1) return null
 
       const price1 = item1.price !== "N/A" ? parseFloat(item1.price) : NaN

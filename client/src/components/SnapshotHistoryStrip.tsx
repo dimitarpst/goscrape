@@ -1,4 +1,5 @@
-import { CalendarClock, Clock, History } from "lucide-react"
+import { CalendarClock, Clock, History, Trash2 } from "lucide-react"
+import { Button } from "@/components/ui/button"
 import type { SnapshotSummary } from "@/lib/api"
 import {
   formatRelativeSnapshot,
@@ -10,14 +11,18 @@ interface SnapshotHistoryStripProps {
   snapshots: SnapshotSummary[]
   selectedId: string | null
   loadingId: string | null
+  deletingId: string | null
   onSelect: (id: string) => void
+  onDelete: (id: string) => void
 }
 
 export function SnapshotHistoryStrip({
   snapshots,
   selectedId,
   loadingId,
+  deletingId,
   onSelect,
+  onDelete,
 }: SnapshotHistoryStripProps) {
   const sorted = [...snapshots].sort(
     (a, b) =>
@@ -34,7 +39,7 @@ export function SnapshotHistoryStrip({
         </p>
       </div>
       <p className="mt-2 text-sm text-muted-foreground">
-        Pick one to browse past deals without scraping again.
+        Pick one to browse past deals. Select an entry to view or delete it.
       </p>
 
       <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
@@ -43,19 +48,25 @@ export function SnapshotHistoryStrip({
           const id = String(snapshot.id)
           const isSelected = selectedId === id
           const isLoading = loadingId === id
+          const isDeleting = deletingId === id
 
           return (
-            <button
+            <div
               key={snapshot.id}
-              type="button"
-              onClick={() => onSelect(id)}
-              disabled={Boolean(loadingId)}
-              className={`relative flex flex-col rounded-2xl border p-4 pt-8 text-left transition-colors ${
-                isSelected
-                  ? "border-primary/60 bg-primary/10 ring-2 ring-primary/30"
-                  : "border-border/70 bg-card/60 hover:border-primary/30 hover:bg-card"
-              } ${isLoading ? "opacity-70" : ""}`}
+              className={`relative rounded-2xl ${
+                isSelected ? "ring-2 ring-primary/30" : ""
+              }`}
             >
+              <button
+                type="button"
+                onClick={() => onSelect(id)}
+                disabled={Boolean(loadingId) || Boolean(deletingId)}
+                className={`relative flex w-full flex-col rounded-2xl border p-4 pt-8 text-left transition-colors ${
+                  isSelected
+                    ? "border-primary/60 bg-primary/10 pb-14"
+                    : "border-border/70 bg-card/60 hover:border-primary/30 hover:bg-card"
+                } ${isLoading || isDeleting ? "opacity-70" : ""}`}
+              >
               {isSelected && (
                 <span className="absolute top-2 right-2 rounded-full bg-primary px-2 py-0.5 font-mono text-[10px] tracking-wider text-primary-foreground uppercase">
                   Viewing
@@ -74,11 +85,28 @@ export function SnapshotHistoryStrip({
                 {parts.time}
               </span>
               <span className="mt-3 text-xs text-muted-foreground">
-                {isLoading
-                  ? "Loading…"
-                  : formatRelativeSnapshot(snapshot.createdAt, snapshot.label)}
+                {isDeleting
+                  ? "Deleting…"
+                  : isLoading
+                    ? "Loading…"
+                    : formatRelativeSnapshot(snapshot.createdAt, snapshot.label)}
               </span>
-            </button>
+              </button>
+
+              {isSelected && (
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  className="absolute bottom-3 right-3 gap-1.5"
+                  disabled={Boolean(loadingId) || Boolean(deletingId)}
+                  onClick={() => onDelete(id)}
+                >
+                  <Trash2 className="size-3.5" />
+                  Delete
+                </Button>
+              )}
+            </div>
           )
         })}
       </div>

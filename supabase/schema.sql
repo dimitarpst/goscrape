@@ -9,10 +9,12 @@ create table if not exists public.sellers (
 create table if not exists public.snapshots (
   id bigserial primary key,
   seller_id text not null references public.sellers (seller_id) on delete cascade,
+  game_id text not null default '130',
+  game_name text,
   label text not null,
   items_json jsonb not null,
   created_at timestamptz not null default now(),
-  unique (seller_id, label)
+  unique (seller_id, game_id, label)
 );
 
 create table if not exists public.app_meta (
@@ -21,6 +23,7 @@ create table if not exists public.app_meta (
 );
 
 create index if not exists snapshots_seller_id_idx on public.snapshots (seller_id);
+create index if not exists snapshots_game_id_idx on public.snapshots (seller_id, game_id);
 create index if not exists snapshots_label_idx on public.snapshots (label desc);
 
 alter table public.sellers enable row level security;

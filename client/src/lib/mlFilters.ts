@@ -1,9 +1,5 @@
 import type { DiamondItem } from "@/types"
-import {
-  DEFAULT_GAME_ID,
-  ML_DEFAULT_MAX_DIAMONDS,
-  ML_EXPANDED_MAX_DIAMONDS,
-} from "@/types"
+import { ML_DEFAULT_MAX_DIAMONDS, ML_EXPANDED_MAX_DIAMONDS } from "@/types"
 
 export function parseDiamondCount(value: string) {
   const parsed = Number.parseInt(value, 10)
@@ -32,6 +28,4 @@ export function countHiddenMlItems(
   return items.length - filterMobileLegendsItems(items, showUpToExpandedMax).length
 }
 
-export function isMobileLegendsGame(gameId: string) {
-  return gameId === DEFAULT_GAME_ID
-}
+export { isMobileLegendsGame } from "@/lib/gameConfig"

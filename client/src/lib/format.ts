@@ -13,7 +13,6 @@ export function formatEuro(value: string, digits = 2) {
 export function formatPpd(value: string) {
   const parsed = Number.parseFloat(value)
   if (Number.isNaN(parsed)) return value
-  if (parsed >= 0.01) return `€${parsed.toFixed(4)}`
   return `€${parsed.toFixed(6)}`
 }
 

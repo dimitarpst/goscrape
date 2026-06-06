@@ -3,7 +3,6 @@ import {
   ArrowDownAZ,
   ArrowDownUp,
   CircleDollarSign,
-  Gem,
   Layers,
   Package,
   Percent,
@@ -14,6 +13,7 @@ import {
   Wallet,
 } from "lucide-react"
 import type { LucideIcon } from "lucide-react"
+import { CurrencyIcon } from "@/components/CurrencyIcon"
 import { Badge } from "@/components/ui/badge"
 import {
   Select,
@@ -21,20 +21,20 @@ import {
   SelectItem,
   SelectTrigger,
 } from "@/components/ui/select"
+import { DEFAULT_GAME_ID } from "@/types"
+import { getGameCurrencyLabels } from "@/lib/gameConfig"
 import {
   formatDiamonds,
   formatEuro,
   formatPpd,
   parsePpd,
 } from "@/lib/format"
-import { SORT_OPTIONS, sortDiamondItems, type SortKey } from "@/lib/sort"
+import { getSortOptions, sortDiamondItems, type SortKey } from "@/lib/sort"
 import type { DiamondItem } from "@/types"
 
-const SORT_ICONS: Record<SortKey, LucideIcon> = {
+const SORT_ICONS: Partial<Record<SortKey, LucideIcon>> = {
   "ppd-asc": TrendingDown,
   "ppd-desc": TrendingUp,
-  "diamonds-desc": Gem,
-  "diamonds-asc": Gem,
   "price-asc": Wallet,
   "price-desc": Wallet,
   "name-asc": ArrowDownAZ,
@@ -43,11 +43,18 @@ const SORT_ICONS: Record<SortKey, LucideIcon> = {
 
 interface DiamondCardGridProps {
   data: DiamondItem[]
+  gameId?: string
   hasHistory?: boolean
 }
 
-export function DiamondCardGrid({ data, hasHistory = false }: DiamondCardGridProps) {
+export function DiamondCardGrid({
+  data,
+  gameId = DEFAULT_GAME_ID,
+  hasHistory = false,
+}: DiamondCardGridProps) {
   const [sortKey, setSortKey] = useState<SortKey>("ppd-asc")
+  const currency = getGameCurrencyLabels(gameId)
+  const sortOptions = getSortOptions(gameId)
 
   const sorted = useMemo(
     () => sortDiamondItems(data, sortKey),
@@ -64,8 +71,8 @@ export function DiamondCardGrid({ data, hasHistory = false }: DiamondCardGridPro
   if (data.length === 0) {
     return (
       <div className="empty-stage rounded-3xl border border-dashed border-border/80 px-6 py-24 text-center">
-        <div className="mx-auto mb-6 flex size-16 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-          <Gem className="size-8" />
+        <div className="mx-auto mb-6 flex size-20 items-center justify-center rounded-2xl bg-primary/10">
+          <CurrencyIcon gameId={gameId} size="hero" />
         </div>
         <h3 className="font-display text-3xl font-bold tracking-tight">
           {hasHistory ? "Pick a saved scrape" : "Ready when you are"}
@@ -73,7 +80,7 @@ export function DiamondCardGrid({ data, hasHistory = false }: DiamondCardGridPro
         <p className="mx-auto mt-3 max-w-md text-lg text-muted-foreground">
           {hasHistory
             ? "Choose a snapshot above to view past deals, or hit start for a fresh scrape."
-            : "Hit start and we'll pull every listing, calculate true costs, and rank the best €/diamond deals for you."}
+            : `Hit start and we'll pull every listing, calculate true costs, and rank the best ${currency.perUnitLabel.toLowerCase()} deals for you.`}
         </p>
       </div>
     )
@@ -94,16 +101,23 @@ export function DiamondCardGrid({ data, hasHistory = false }: DiamondCardGridPro
           <SelectTrigger className="h-10 w-full min-w-[220px] gap-2 sm:w-auto">
             <ArrowDownUp className="size-4 shrink-0 text-primary/80" />
             <span className="truncate">
-              {SORT_OPTIONS.find((option) => option.key === sortKey)?.label}
+              {sortOptions.find((option) => option.key === sortKey)?.label}
             </span>
           </SelectTrigger>
           <SelectContent>
-            {SORT_OPTIONS.map((option) => {
+            {sortOptions.map((option) => {
               const Icon = SORT_ICONS[option.key]
+              const isQuantitySort =
+                option.key === "diamonds-desc" || option.key === "diamonds-asc"
+
               return (
                 <SelectItem key={option.key} value={option.key}>
                   <span className="flex items-center gap-2">
-                    <Icon className="size-3.5" />
+                    {isQuantitySort ? (
+                      <CurrencyIcon gameId={gameId} size="xs" />
+                    ) : (
+                      Icon && <Icon className="size-3.5" />
+                    )}
                     {option.label}
                   </span>
                 </SelectItem>
@@ -137,14 +151,28 @@ export function DiamondCardGrid({ data, hasHistory = false }: DiamondCardGridPro
                 </div>
               )}
 
+              {item.imageUrl && (
+                <div className="mb-4 flex justify-center rounded-2xl bg-muted/25 p-4">
+                  <img
+                    src={item.imageUrl}
+                    alt=""
+                    className="h-20 w-20 object-contain"
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </div>
+              )}
+
               <div className="flex items-end justify-between gap-3">
                 <div>
-                  <p className="flex items-center gap-1.5 font-mono text-xs tracking-widest text-muted-foreground uppercase">
-                    <Gem className="size-3.5 text-primary/70" />
-                    Diamonds
-                  </p>
-                  <p className="font-display mt-1 text-4xl font-bold tracking-tight text-foreground">
-                    {formatDiamonds(item.diamonds)}
+                  <div className="flex items-center gap-3">
+                    <CurrencyIcon gameId={gameId} size="2xl" />
+                    <span className="font-display text-4xl font-bold tracking-tight text-foreground">
+                      {formatDiamonds(item.diamonds)}
+                    </span>
+                  </div>
+                  <p className="mt-1.5 font-mono text-[10px] tracking-widest text-muted-foreground uppercase">
+                    {currency.quantityLabel}
                   </p>
                 </div>
                 <Badge variant="secondary" className="gap-1 font-mono">
@@ -156,7 +184,7 @@ export function DiamondCardGrid({ data, hasHistory = false }: DiamondCardGridPro
               <div className="mt-5 rounded-2xl bg-muted/40 px-4 py-4">
                 <p className="flex items-center gap-1.5 font-mono text-xs tracking-widest text-muted-foreground uppercase">
                   <CircleDollarSign className="size-3.5 text-primary/70" />
-                  Per diamond
+                  {currency.perUnitLabel}
                 </p>
                 <p className="metric-ppd font-display mt-1 text-3xl font-bold text-primary sm:text-4xl">
                   {formatPpd(item.pricePerDiamond)}

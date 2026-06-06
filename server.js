@@ -11,6 +11,7 @@ const app = express();
 const PORT = 3000;
 const KALEOZ_BASE = "https://www.kaleoz.com";
 const DEFAULT_GAME_ID = "130";
+const PGR_GAME_ID = "525";
 const USER_AGENT =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/58.0.3029.110 Safari/537.3";
 
@@ -200,7 +201,7 @@ app.get("/scrapePage", async (req, res) => {
     try {
         const { cookies, totalPages } = await loadSellerContext(sellerId, gameId);
         const html = await fetchFilteredStorePage(sellerId, gameId, page, cookies);
-        const items = extractData(html);
+        const items = extractData(html, String(gameId));
 
         res.json({
             sellerId,
@@ -277,16 +278,21 @@ function isGlobalListing(itemName) {
     return !regionalOnlyPatterns.some((pattern) => pattern.test(itemName));
 }
 
-function cleanTitle(title) {
+function cleanTitle(title, gameId = DEFAULT_GAME_ID) {
     const patternsToRemove = [
         /\[[^\]]+\]\s*/g,
-        /Mobile Legends:\s*/gi,
-        /Mobile Legends\s*/gi,
-        /Bang Bang\s*\([^)]+\)\s*[-–]?\s*/gi,
         /\(NO LOGIN Information Required\)/gi,
         /\s*(?:via|Top up)\s+UID\s+By\s+[\w.]+\s*/gi,
         /\s*open\s+24\s*hr\.?/gi
     ];
+
+    if (String(gameId) === DEFAULT_GAME_ID) {
+        patternsToRemove.push(
+            /Mobile Legends:\s*/gi,
+            /Mobile Legends\s*/gi,
+            /Bang Bang\s*\([^)]+\)\s*[-–]?\s*/gi
+        );
+    }
 
     patternsToRemove.forEach((pattern) => {
         title = title.replace(pattern, "");
@@ -298,7 +304,38 @@ function cleanTitle(title) {
         .trim();
 }
 
-function extractData(html) {
+function extractQuantity(title, gameId = DEFAULT_GAME_ID) {
+    if (String(gameId) === PGR_GAME_ID) {
+        const rcMatch = title.match(/(\d+)\s*RC\b/i);
+        if (rcMatch) return rcMatch[1];
+    }
+
+    if (String(gameId) === DEFAULT_GAME_ID) {
+        return extractDiamonds(title);
+    }
+
+    const unitMatch = title.match(
+        /(\d+)([kK])?\s*(?:RC|Crystals?|Coins?|Gems?|Diamonds?|UC|VP)\b/i
+    );
+    if (unitMatch) {
+        const base = parseInt(unitMatch[1], 10);
+        return unitMatch[2] ? String(base * 1000) : String(base);
+    }
+
+    const fallback = title.match(/(\d+)/);
+    return fallback ? fallback[1] : "N/A";
+}
+
+function shouldApplyMlFilters(gameId) {
+    return String(gameId) === DEFAULT_GAME_ID;
+}
+
+function normalizeKaleozImage(url) {
+    if (!url) return null;
+    return url.replace(/!thumb$/i, "").split("?")[0];
+}
+
+function extractData(html, gameId = DEFAULT_GAME_ID) {
     const { document } = new JSDOM(html).window;
     const productList = document.querySelector("#product_list");
 
@@ -308,11 +345,12 @@ function extractData(html) {
         productList.querySelectorAll("li").forEach(item => {
             const itemNameNode = item.querySelector(".item_name");
             const priceNode = item.querySelector(".price b");
+            const imageNode = item.querySelector("img.ItemPic");
 
             if (itemNameNode && priceNode) {
                 const rawTitle = itemNameNode.textContent.trim();
                 let price = priceNode.textContent.replace(/[€$S]/g, "").trim();
-                let diamonds = extractDiamonds(rawTitle);
+                let diamonds = extractQuantity(rawTitle, gameId);
                 let pricePerDiamond = "N/A";
 
                 const listedPrice = parseFloat(price);
@@ -328,17 +366,23 @@ function extractData(html) {
                     pricePerDiamond = (parseFloat(price) / parseFloat(diamonds)).toFixed(6);
                 }
 
-                if (diamonds !== "N/A" && parseInt(diamonds) <= 5000) {
-                    if (pricePerDiamond !== "N/A" && parseFloat(pricePerDiamond) > 0.05) {
-                        diamonds += "0";
+                if (shouldApplyMlFilters(gameId)) {
+                    if (diamonds !== "N/A" && parseInt(diamonds) <= 5000) {
+                        if (pricePerDiamond !== "N/A" && parseFloat(pricePerDiamond) > 0.05) {
+                            diamonds += "0";
+                        }
                     }
                 }
 
-                const cleanedTitle = cleanTitle(rawTitle);
+                const cleanedTitle = cleanTitle(rawTitle, gameId);
+                const includeItem = shouldApplyMlFilters(gameId)
+                    ? isGlobalListing(cleanedTitle)
+                    : true;
 
-                if (isGlobalListing(cleanedTitle)) {
+                if (includeItem) {
                     items.push({
                         itemName: cleanedTitle,
+                        imageUrl: normalizeKaleozImage(imageNode?.getAttribute("data-original")),
                         listedPrice: listedPrice.toFixed(2),
                         serviceFee: serviceFee.toFixed(2),
                         price,
@@ -396,22 +440,44 @@ app.delete("/api/sellers/:sellerId", async (req, res) => {
 
 app.get("/api/sellers/:sellerId/snapshots", async (req, res) => {
     try {
-        res.json(await db.listSnapshots(req.params.sellerId));
+        res.json(
+            await db.listSnapshots(req.params.sellerId, req.query.gameId)
+        );
     } catch (error) {
         res.status(500).json({ error: error.message });
     }
 });
 
 app.post("/api/sellers/:sellerId/snapshots", async (req, res) => {
-    const { items } = req.body;
+    const { items, gameId, gameName } = req.body;
 
     if (!Array.isArray(items) || items.length === 0) {
         return res.status(400).json({ error: "items array is required" });
     }
 
     try {
-        const saved = await db.saveSnapshot(req.params.sellerId, items);
+        const saved = await db.saveSnapshot(
+            req.params.sellerId,
+            items,
+            gameId,
+            gameName
+        );
         res.status(201).json(saved);
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+app.delete("/api/snapshots/:snapshotId", async (req, res) => {
+    try {
+        const snapshot = await db.getSnapshot(Number(req.params.snapshotId));
+
+        if (!snapshot) {
+            return res.status(404).json({ error: "Snapshot not found" });
+        }
+
+        await db.deleteSnapshot(Number(req.params.snapshotId));
+        res.status(204).end();
     } catch (error) {
         res.status(500).json({ error: error.message });
     }
@@ -425,7 +491,15 @@ app.get("/api/snapshots/:snapshotId", async (req, res) => {
             return res.status(404).json({ error: "Snapshot not found" });
         }
 
-        res.json(snapshot);
+        res.json({
+            id: snapshot.id,
+            sellerId: snapshot.sellerId,
+            gameId: snapshot.gameId,
+            gameName: snapshot.gameName,
+            label: snapshot.label,
+            createdAt: snapshot.createdAt,
+            items: snapshot.items
+        });
     } catch (error) {
         res.status(500).json({ error: error.message });
     }

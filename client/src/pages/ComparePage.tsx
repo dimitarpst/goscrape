@@ -5,7 +5,7 @@ import {
   ArrowRight,
   ArrowUp,
   CircleDollarSign,
-  Gem,
+  Gamepad2,
   GitCompareArrows,
   History,
   Minus,
@@ -14,7 +14,8 @@ import {
   TrendingUp,
   Wallet,
 } from "lucide-react"
-import { Link, useParams } from "react-router-dom"
+import { Link, useParams, useSearchParams } from "react-router-dom"
+import { CurrencyIcon } from "@/components/CurrencyIcon"
 import { SnapshotPicker } from "@/components/SnapshotPicker"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -25,13 +26,19 @@ import {
   buildComparisonSummary,
   getBuyerChangeClass,
   getBuyerChangeLabel,
+  getComparisonKey,
   parseChangePercent,
   type BuyerMetric,
 } from "@/lib/comparison"
 import { snapshotSortTime } from "@/lib/datetime"
+import {
+  getGameCurrencyLabels,
+  isMobileLegendsGame,
+  resolveGameName,
+} from "@/lib/gameConfig"
 import { filterGlobalItems } from "@/lib/regionFilters"
 import { formatDiamonds, formatEuro, formatPpd } from "@/lib/format"
-import type { ComparisonRow } from "@/types"
+import { DEFAULT_GAME_ID, type ComparisonRow } from "@/types"
 
 type CompareFilter = "all" | "better" | "worse" | "same"
 
@@ -54,11 +61,15 @@ function SnapshotPanel({
   diamonds,
   price,
   ppd,
+  perUnitLabel,
+  gameId,
 }: {
   title: string
   diamonds: string
   price: string
   ppd: string
+  perUnitLabel: string
+  gameId: string
 }) {
   return (
     <div className="rounded-2xl border border-border/70 bg-muted/25 p-4">
@@ -66,8 +77,8 @@ function SnapshotPanel({
         {title}
       </p>
       <div className="mt-3 space-y-3">
-        <div className="flex items-center gap-2">
-          <Gem className="size-4 text-primary/80" />
+        <div className="flex items-center gap-3">
+          <CurrencyIcon gameId={gameId} size="xl" />
           <span className="font-display text-2xl font-bold">
             {formatDiamonds(diamonds)}
           </span>
@@ -82,16 +93,32 @@ function SnapshotPanel({
           <span className="font-display text-lg font-bold text-primary">
             {formatPpd(ppd)}
           </span>
-          <span className="text-xs text-muted-foreground">/ diamond</span>
+          <span className="text-xs text-muted-foreground">
+            {perUnitLabel.replace(/^Per /i, "/ ")}
+          </span>
         </div>
       </div>
     </div>
   )
 }
 
-function CompareCard({ row }: { row: ComparisonRow }) {
+function CompareCard({
+  row,
+  gameId,
+}: {
+  row: ComparisonRow
+  gameId: string
+}) {
+  const currency = getGameCurrencyLabels(gameId)
   const ppdClass = getBuyerChangeClass("ppd", row.ppdChange)
-  const ppdLabel = getBuyerChangeLabel("ppd", row.ppdChange)
+  const unitSingular = currency.quantityLabel.toLowerCase()
+  const unitPlural = currency.quantityPlural.toLowerCase()
+  const ppdLabel = getBuyerChangeLabel(
+    "ppd",
+    row.ppdChange,
+    unitSingular,
+    unitPlural,
+  )
 
   return (
     <article className="diamond-card rounded-3xl border border-border/70 bg-card/70 p-5">
@@ -111,7 +138,7 @@ function CompareCard({ row }: { row: ComparisonRow }) {
 
       <div className="mt-5 rounded-2xl bg-muted/35 px-4 py-4">
         <p className="font-mono text-xs tracking-widest text-muted-foreground uppercase">
-          €/diamond shift
+          {currency.perUnitLabel.replace(/^Per /i, "€/")} shift
         </p>
         <div className="mt-2 flex flex-wrap items-center gap-3">
           <span className="font-display text-2xl font-bold text-muted-foreground">
@@ -130,12 +157,16 @@ function CompareCard({ row }: { row: ComparisonRow }) {
           diamonds={row.snapshot1Diamonds}
           price={row.snapshot1Price}
           ppd={row.snapshot1PPD}
+          perUnitLabel={currency.perUnitLabel}
+          gameId={gameId}
         />
         <SnapshotPanel
           title="Now"
           diamonds={row.snapshot2Diamonds}
           price={row.snapshot2Price}
           ppd={row.snapshot2PPD}
+          perUnitLabel={currency.perUnitLabel}
+          gameId={gameId}
         />
       </div>
 
@@ -144,7 +175,13 @@ function CompareCard({ row }: { row: ComparisonRow }) {
           Total: {getBuyerChangeLabel("price", row.priceChange)}
         </span>
         <span className={getBuyerChangeClass("diamonds", row.diamondsChange)}>
-          Diamonds: {getBuyerChangeLabel("diamonds", row.diamondsChange)}
+          {currency.quantityLabel}:{" "}
+          {getBuyerChangeLabel(
+            "diamonds",
+            row.diamondsChange,
+            unitSingular,
+            unitPlural,
+          )}
         </span>
       </div>
     </article>
@@ -153,8 +190,12 @@ function CompareCard({ row }: { row: ComparisonRow }) {
 
 export function ComparePage() {
   const { sellerId = "" } = useParams()
+  const [searchParams] = useSearchParams()
+  const gameId = searchParams.get("gameId") ?? DEFAULT_GAME_ID
   const { sellers, loading } = useSellers()
   const seller = sellers.find((entry) => entry.sellerId === sellerId)
+  const currency = getGameCurrencyLabels(gameId)
+  const gameName = resolveGameName(gameId)
 
   const [snapshots, setSnapshots] = useState<SnapshotSummary[]>([])
   const [thenKey, setThenKey] = useState("")
@@ -167,7 +208,7 @@ export function ComparePage() {
   useEffect(() => {
     if (!sellerId) return
 
-    fetchSnapshots(sellerId)
+    fetchSnapshots(sellerId, gameId)
       .then((stored) => {
         const sorted = [...stored].sort(
           (a, b) =>
@@ -180,7 +221,7 @@ export function ComparePage() {
       })
       .catch(console.error)
       .finally(() => setLoaded(true))
-  }, [sellerId])
+  }, [gameId, sellerId])
 
   useEffect(() => {
     if (!thenKey || !nowKey || thenKey === nowKey) {
@@ -190,17 +231,21 @@ export function ComparePage() {
 
     setComparing(true)
     Promise.all([loadSnapshot(Number(thenKey)), loadSnapshot(Number(nowKey))])
-      .then(([thenItems, nowItems]) => {
+      .then(([thenSnapshot, nowSnapshot]) => {
+        const prepareItems = (items: typeof thenSnapshot.items) =>
+          isMobileLegendsGame(gameId) ? filterGlobalItems(items) : items
+
         setRows(
           buildComparison(
-            filterGlobalItems(thenItems),
-            filterGlobalItems(nowItems),
+            prepareItems(thenSnapshot.items),
+            prepareItems(nowSnapshot.items),
+            gameId,
           ),
         )
       })
       .catch(console.error)
       .finally(() => setComparing(false))
-  }, [thenKey, nowKey])
+  }, [gameId, thenKey, nowKey])
 
   const summary = useMemo(() => buildComparisonSummary(rows), [rows])
 
@@ -241,7 +286,7 @@ export function ComparePage() {
           variant="ghost"
           size="sm"
           className="-ml-2 gap-2 text-muted-foreground"
-          render={<Link to={`/seller/${sellerId}`} />}
+          render={<Link to={`/seller/${sellerId}?gameId=${gameId}`} />}
         >
           <ArrowLeft className="size-4" />
           Back to {seller.name}
@@ -257,14 +302,21 @@ export function ComparePage() {
               Compare deals
             </h1>
             <p className="mt-2 max-w-2xl text-lg text-muted-foreground">
-              See what got cheaper or pricier per diamond between two scrapes.
-              Lower €/diamond means a better buy.
+              See what got cheaper or pricier per {currency.quantityPlural} between
+              two scrapes for {gameName}. Lower{" "}
+              {currency.perUnitLabel.replace(/^Per /i, "€/")} means a better buy.
             </p>
           </div>
-          <Badge variant="secondary" className="gap-1.5 px-3 py-1.5">
-            <History className="size-3.5" />
-            {snapshots.length} snapshot{snapshots.length === 1 ? "" : "s"}
-          </Badge>
+          <div className="flex flex-wrap gap-2">
+            <Badge variant="secondary" className="gap-1.5 px-3 py-1.5">
+              <Gamepad2 className="size-3.5" />
+              {gameName}
+            </Badge>
+            <Badge variant="secondary" className="gap-1.5 px-3 py-1.5">
+              <History className="size-3.5" />
+              {snapshots.length} snapshot{snapshots.length === 1 ? "" : "s"}
+            </Badge>
+          </div>
         </div>
       </div>
 
@@ -278,7 +330,10 @@ export function ComparePage() {
             Run the scraper twice on different days and comparisons will show up
             here automatically.
           </p>
-          <Button className="mt-6" render={<Link to={`/seller/${sellerId}`} />}>
+          <Button
+            className="mt-6"
+            render={<Link to={`/seller/${sellerId}?gameId=${gameId}`} />}
+          >
             Go scrape
           </Button>
         </div>
@@ -314,7 +369,7 @@ export function ComparePage() {
                     {summary.ppdImproved}
                   </p>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    listings improved €/diamond
+                    listings improved {currency.perUnitLabel.replace(/^Per /i, "€/")}
                   </p>
                 </div>
 
@@ -329,7 +384,7 @@ export function ComparePage() {
                     {summary.ppdWorse}
                   </p>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    listings got worse €/diamond
+                    listings got worse {currency.perUnitLabel.replace(/^Per /i, "€/")}
                   </p>
                 </div>
 
@@ -346,7 +401,8 @@ export function ComparePage() {
                       : `${summary.avgPpdChange > 0 ? "+" : ""}${summary.avgPpdChange.toFixed(2)}%`}
                   </p>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    avg €/diamond across {summary.total} matched listings
+                    avg {currency.perUnitLabel.replace(/^Per /i, "€/")} across{" "}
+                    {summary.total} matched listings
                   </p>
                 </div>
               </div>
@@ -379,8 +435,20 @@ export function ComparePage() {
                 <div className="grid gap-4 lg:grid-cols-2">
                   {filteredRows.map((row) => (
                     <CompareCard
-                      key={row.snapshot2Diamonds}
+                      key={getComparisonKey(
+                        {
+                          itemName: row.itemName,
+                          diamonds: row.snapshot2Diamonds,
+                          listedPrice: row.snapshot2Price,
+                          serviceFee: "0",
+                          price: row.snapshot2Price,
+                          pricePerDiamond: row.snapshot2PPD,
+                          page: 0,
+                        },
+                        gameId,
+                      )}
                       row={row}
+                      gameId={gameId}
                     />
                   ))}
                 </div>

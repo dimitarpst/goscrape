@@ -24,6 +24,7 @@ export const ML_EXPANDED_MAX_DIAMONDS = 5000
 
 export interface DiamondItem {
   itemName: string
+  imageUrl?: string | null
   listedPrice: string
   serviceFee: string
   price: string

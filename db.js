@@ -3,6 +3,10 @@ require("dotenv").config();
 const { createClient } = require("@supabase/supabase-js");
 
 const DEFAULT_SELLER_ID = "2382356";
+const DEFAULT_GAME_ID = "130";
+const DEFAULT_GAME_NAME = "Mobile Legends: Bang Bang";
+const PGR_GAME_ID = "525";
+const PGR_GAME_NAME = "Punishing: Gray Raven";
 const DEFAULT_SELLERS = [
     { seller_id: DEFAULT_SELLER_ID, name: "Elitedias" },
     { seller_id: "5105106", name: "InblackmTH" }
@@ -34,6 +38,7 @@ function getClient() {
 function normalizeItems(items) {
     return items.map((item) => ({
         itemName: item.itemName,
+        imageUrl: item.imageUrl ?? null,
         listedPrice: item.listedPrice ?? item.price,
         serviceFee: item.serviceFee ?? "0.00",
         price: String(item.price),
@@ -81,9 +86,38 @@ function mapSnapshotSummary(row) {
     return {
         id: row.id,
         sellerId: row.seller_id,
+        gameId: row.game_id ?? DEFAULT_GAME_ID,
+        gameName: row.game_name ?? null,
         label: row.label,
         createdAt: row.created_at
     };
+}
+
+function inferSnapshotGame(items) {
+    const sample = items[0]?.itemName ?? "";
+    if (/punishing:\s*gray raven/i.test(sample) || /\b\d+\s*RC\b/i.test(sample)) {
+        return { gameId: PGR_GAME_ID, gameName: PGR_GAME_NAME };
+    }
+    return { gameId: DEFAULT_GAME_ID, gameName: DEFAULT_GAME_NAME };
+}
+
+function repairPgrItems(items) {
+    return items.map((item) => {
+        const rcMatch = item.itemName.match(/(\d+)\s*RC\b/i);
+        if (!rcMatch) return item;
+
+        const quantity = rcMatch[1];
+        const price = parseFloat(item.price);
+        if (Number.isNaN(price)) {
+            return { ...item, diamonds: quantity };
+        }
+
+        return {
+            ...item,
+            diamonds: quantity,
+            pricePerDiamond: (price / parseFloat(quantity)).toFixed(6)
+        };
+    });
 }
 
 async function ensureDefaultSeller() {
@@ -104,6 +138,7 @@ async function ensureSellerExists(sellerId) {
 async function initDb() {
     getClient();
     await ensureDefaultSeller();
+    await backfillSnapshotGames();
 }
 
 async function listSellers() {
@@ -148,12 +183,17 @@ async function removeSeller(sellerId) {
     if (error) throw error;
 }
 
-async function listSnapshots(sellerId) {
-    const { data, error } = await getClient()
+async function listSnapshots(sellerId, gameId) {
+    let query = getClient()
         .from("snapshots")
-        .select("id, seller_id, label, created_at")
-        .eq("seller_id", sellerId)
-        .order("created_at", { ascending: false });
+        .select("id, seller_id, game_id, game_name, label, created_at")
+        .eq("seller_id", sellerId);
+
+    if (gameId) {
+        query = query.eq("game_id", String(gameId));
+    }
+
+    const { data, error } = await query.order("created_at", { ascending: false });
 
     if (error) throw error;
     return (data ?? [])
@@ -170,23 +210,40 @@ async function listSnapshots(sellerId) {
 async function getSnapshot(snapshotId) {
     const { data, error } = await getClient()
         .from("snapshots")
-        .select("id, seller_id, label, items_json, created_at")
+        .select("id, seller_id, game_id, game_name, label, items_json, created_at")
         .eq("id", snapshotId)
         .maybeSingle();
 
     if (error) throw error;
     if (!data) return null;
 
+    const gameId = data.game_id ?? DEFAULT_GAME_ID;
+    let items = normalizeItems(data.items_json);
+    if (gameId === PGR_GAME_ID) {
+        items = repairPgrItems(items);
+    }
+
     return {
         id: data.id,
         sellerId: data.seller_id,
+        gameId,
+        gameName: data.game_name ?? null,
         label: data.label,
         createdAt: data.created_at,
-        items: normalizeItems(data.items_json)
+        items
     };
 }
 
-async function saveSnapshot(sellerId, items) {
+async function deleteSnapshot(snapshotId) {
+    const { error } = await getClient()
+        .from("snapshots")
+        .delete()
+        .eq("id", snapshotId);
+
+    if (error) throw error;
+}
+
+async function saveSnapshot(sellerId, items, gameId = DEFAULT_GAME_ID, gameName = null) {
     const now = new Date();
     const dd = String(now.getDate()).padStart(2, "0");
     const mm = String(now.getMonth() + 1).padStart(2, "0");
@@ -195,11 +252,21 @@ async function saveSnapshot(sellerId, items) {
     const min = String(now.getMinutes()).padStart(2, "0");
     const label = `${dd}-${mm}-${yyyy} : ${hh}-${min}`;
     const normalized = normalizeItems(items);
+    const resolvedGameId = String(gameId || DEFAULT_GAME_ID);
+    const resolvedGameName =
+        gameName ||
+        (resolvedGameId === DEFAULT_GAME_ID
+            ? DEFAULT_GAME_NAME
+            : resolvedGameId === PGR_GAME_ID
+              ? PGR_GAME_NAME
+              : null);
 
     const { data, error } = await getClient()
         .from("snapshots")
         .insert({
             seller_id: sellerId,
+            game_id: resolvedGameId,
+            game_name: resolvedGameName,
             label,
             items_json: normalized
         })
@@ -211,6 +278,8 @@ async function saveSnapshot(sellerId, items) {
     return {
         id: data.id,
         label,
+        gameId: resolvedGameId,
+        gameName: resolvedGameName,
         createdAt: data.created_at,
         itemCount: normalized.length
     };
@@ -230,10 +299,15 @@ async function importSnapshots(sellerId, snapshots) {
         }
         if (!label) continue;
 
+        const normalized = normalizeItems(snapshot.items);
+        const inferred = inferSnapshotGame(normalized);
+
         rows.push({
             seller_id: sellerId,
+            game_id: snapshot.gameId ?? inferred.gameId,
+            game_name: snapshot.gameName ?? inferred.gameName,
             label,
-            items_json: normalizeItems(snapshot.items)
+            items_json: normalized
         });
     }
 
@@ -241,7 +315,7 @@ async function importSnapshots(sellerId, snapshots) {
 
     const { data, error } = await getClient()
         .from("snapshots")
-        .upsert(rows, { onConflict: "seller_id,label", ignoreDuplicates: true })
+        .upsert(rows, { onConflict: "seller_id,game_id,label", ignoreDuplicates: true })
         .select("id");
 
     if (error) throw error;
@@ -271,6 +345,47 @@ function parseImportPayload(raw) {
     throw new Error("Import file must be a JSON array or object");
 }
 
+async function backfillSnapshotGames() {
+    const client = getClient();
+    const probe = await client
+        .from("snapshots")
+        .select("id, game_id, game_name, items_json")
+        .limit(1);
+
+    if (probe.error?.message?.includes("game_id")) {
+        console.warn(
+            "Snapshots missing game_id column — run supabase/migrations/add-game-id.sql in Supabase, then restart."
+        );
+        return false;
+    }
+
+    const { data: snapshots, error } = await client
+        .from("snapshots")
+        .select("id, items_json, game_id, game_name");
+
+    if (error) throw error;
+
+    for (const row of snapshots ?? []) {
+        const items = normalizeItems(row.items_json);
+        const inferred = inferSnapshotGame(items);
+        const needsGame =
+            !row.game_id ||
+            (inferred.gameId !== DEFAULT_GAME_ID && row.game_id === DEFAULT_GAME_ID);
+
+        if (!needsGame) continue;
+
+        await client
+            .from("snapshots")
+            .update({
+                game_id: inferred.gameId,
+                game_name: row.game_name || inferred.gameName
+            })
+            .eq("id", row.id);
+    }
+
+    return true;
+}
+
 module.exports = {
     initDb,
     listSellers,
@@ -279,8 +394,11 @@ module.exports = {
     removeSeller,
     listSnapshots,
     getSnapshot,
+    deleteSnapshot,
     saveSnapshot,
     importSnapshots,
     parseImportPayload,
-    DEFAULT_SELLER_ID
+    backfillSnapshotGames,
+    DEFAULT_SELLER_ID,
+    DEFAULT_GAME_ID
 };
