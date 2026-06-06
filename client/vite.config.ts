@@ -15,6 +15,7 @@ export default defineConfig({
       "/api": "http://localhost:3000",
       "/scrapePage": "http://localhost:3000",
       "/sellerMeta": "http://localhost:3000",
+      "/sellerGames": "http://localhost:3000",
     },
   },
 })

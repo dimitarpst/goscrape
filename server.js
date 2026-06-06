@@ -9,51 +9,140 @@ const db = require("./db");
 
 const app = express();
 const PORT = 3000;
+const KALEOZ_BASE = "https://www.kaleoz.com";
+const DEFAULT_GAME_ID = "130";
 const USER_AGENT =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/58.0.3029.110 Safari/537.3";
 
 app.use(cors());
 app.use(express.json({ limit: "25mb" }));
-app.use(express.static(path.join(__dirname, "client", "dist")));
 
+const clientDist = path.join(__dirname, "client", "dist");
+const clientIndex = path.join(clientDist, "index.html");
 
-const clientIndex = path.join(__dirname, "client", "dist", "index.html");
+const API_PATHS = new Set(["/scrapePage", "/sellerMeta", "/sellerGames"]);
 
-app.get(["/", "/seller/:sellerId"], (req, res) => {
-    res.sendFile(clientIndex);
-});
-
-function sellerStoreUrl(sellerId, page = 1) {
-    return `https://www.kaleoz.com/seller/stores?seller_id=${sellerId}&page=${page}`;
+function isBackendRoute(urlPath) {
+    return urlPath.startsWith("/api/") || API_PATHS.has(urlPath);
 }
 
-async function fetchSellerPage(sellerId, page = 1) {
-    const url = sellerStoreUrl(sellerId, page);
-    const response = await axios.get(url, {
+function sellerStoreUrl(sellerId) {
+    return `${KALEOZ_BASE}/seller/stores?seller_id=${sellerId}`;
+}
+
+function parseCookies(setCookieHeader) {
+    return (setCookieHeader ?? [])
+        .map((cookie) => cookie.split(";")[0])
+        .join("; ");
+}
+
+async function fetchSellerPageHtml(sellerId) {
+    const response = await axios.get(sellerStoreUrl(sellerId), {
         headers: { "User-Agent": USER_AGENT }
     });
-    return response.data;
-}
-
-function parseSellerMeta(html, sellerId) {
-    const { document } = new JSDOM(html).window;
-    const sellerName =
-        document.querySelector(".seller_info .name")?.textContent?.trim() ||
-        document.title.split("｜")[0]?.trim() ||
-        `Seller ${sellerId}`;
-    const totalPages = parseInt(
-        document.querySelector(".total_page")?.textContent?.trim() || "1",
-        10
-    );
 
     return {
-        sellerId: String(sellerId),
-        sellerName,
-        totalPages: Number.isNaN(totalPages) || totalPages < 1 ? 1 : totalPages
+        html: response.data,
+        cookies: parseCookies(response.headers["set-cookie"])
     };
 }
 
-app.get("/sellerMeta", async (req, res) => {
+function parseSellerName(html, sellerId) {
+    const { document } = new JSDOM(html).window;
+    return (
+        document.querySelector(".seller_info .name")?.textContent?.trim() ||
+        document.title.split("｜")[0]?.trim() ||
+        `Seller ${sellerId}`
+    );
+}
+
+function parseGames(html) {
+    const { document } = new JSDOM(html).window;
+    const select = document.querySelector("#game_name");
+
+    if (!select) return [];
+
+    return [...select.querySelectorAll("option")]
+        .map((option) => ({
+            id: option.getAttribute("value"),
+            name: option.textContent.trim()
+        }))
+        .filter((game) => game.id && game.id !== "0");
+}
+
+async function postKaleozAjax(path, data, cookies, sellerId) {
+    const response = await axios.post(
+        `${KALEOZ_BASE}${path}`,
+        new URLSearchParams(data).toString(),
+        {
+            headers: {
+                "User-Agent": USER_AGENT,
+                "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+                "X-Requested-With": "XMLHttpRequest",
+                Cookie: cookies,
+                Referer: sellerStoreUrl(sellerId)
+            },
+            responseType: path === "/ajax/seller-store" ? "text" : "json",
+            validateStatus: () => true
+        }
+    );
+
+    return response;
+}
+
+async function fetchFilteredStorePage(sellerId, gameId, page, cookies) {
+    const response = await postKaleozAjax(
+        "/ajax/seller-store",
+        {
+            gid: gameId,
+            seller_id: sellerId,
+            category_name: 0,
+            sort: "price|asc",
+            page,
+            keyword: ""
+        },
+        cookies,
+        sellerId
+    );
+
+    if (response.status !== 200) {
+        throw new Error(`Kaleoz store request failed (${response.status})`);
+    }
+
+    return response.data;
+}
+
+async function fetchFilteredTotalPages(sellerId, gameId, cookies) {
+    const response = await postKaleozAjax(
+        "/ajax/show_seller_servers",
+        { gid: gameId, seller_id: sellerId },
+        cookies,
+        sellerId
+    );
+
+    if (response.status !== 200 || !response.data) {
+        return 1;
+    }
+
+    const totalPages = parseInt(response.data.total_page, 10);
+    return Number.isNaN(totalPages) || totalPages < 1 ? 1 : totalPages;
+}
+
+async function loadSellerContext(sellerId, gameId = DEFAULT_GAME_ID) {
+    const { html, cookies } = await fetchSellerPageHtml(sellerId);
+    const totalPages = await fetchFilteredTotalPages(sellerId, gameId, cookies);
+
+    return {
+        html,
+        cookies,
+        sellerName: parseSellerName(html, sellerId),
+        games: parseGames(html),
+        totalPages,
+        gameId: String(gameId)
+    };
+}
+
+app.get("/sellerGames", async (req, res) => {
     const sellerId = req.query.sellerId;
 
     if (!sellerId) {
@@ -61,8 +150,34 @@ app.get("/sellerMeta", async (req, res) => {
     }
 
     try {
-        const html = await fetchSellerPage(sellerId, 1);
-        res.json(parseSellerMeta(html, sellerId));
+        const { html } = await fetchSellerPageHtml(sellerId);
+        res.json({
+            sellerId: String(sellerId),
+            sellerName: parseSellerName(html, sellerId),
+            games: parseGames(html)
+        });
+    } catch (error) {
+        console.error(`Error fetching games for ${sellerId}:`, error.message);
+        res.status(500).json({ error: `Error fetching games: ${error.message}` });
+    }
+});
+
+app.get("/sellerMeta", async (req, res) => {
+    const sellerId = req.query.sellerId;
+    const gameId = req.query.gameId || DEFAULT_GAME_ID;
+
+    if (!sellerId) {
+        return res.status(400).json({ error: "sellerId is required" });
+    }
+
+    try {
+        const context = await loadSellerContext(sellerId, gameId);
+        res.json({
+            sellerId: String(sellerId),
+            sellerName: context.sellerName,
+            totalPages: context.totalPages,
+            gameId: context.gameId
+        });
     } catch (error) {
         console.error(`Error fetching seller meta for ${sellerId}:`, error.message);
         res.status(500).json({ error: `Error fetching seller meta: ${error.message}` });
@@ -71,56 +186,116 @@ app.get("/sellerMeta", async (req, res) => {
 
 app.get("/scrapePage", async (req, res) => {
     const sellerId = req.query.sellerId;
-    const page = req.query.page || 1;
+    const page = parseInt(req.query.page, 10) || 1;
+    const gameId = req.query.gameId || DEFAULT_GAME_ID;
 
     if (!sellerId) {
         return res.status(400).json({ error: "sellerId is required" });
     }
 
-    const url = sellerStoreUrl(sellerId, page);
-    console.log(`Scraping seller ${sellerId} page ${page}: ${url}`);
+    console.log(
+        `Scraping seller ${sellerId} game ${gameId} page ${page}`
+    );
 
     try {
-        const html = await fetchSellerPage(sellerId, page);
+        const { cookies, totalPages } = await loadSellerContext(sellerId, gameId);
+        const html = await fetchFilteredStorePage(sellerId, gameId, page, cookies);
         const items = extractData(html);
-        const meta = parseSellerMeta(html, sellerId);
-        res.json({ sellerId, page, totalPages: meta.totalPages, items });
+
+        res.json({
+            sellerId,
+            gameId: String(gameId),
+            page,
+            totalPages,
+            items
+        });
     } catch (error) {
-        console.error(`Error scraping seller ${sellerId} page ${page}:`, error.message);
+        console.error(
+            `Error scraping seller ${sellerId} game ${gameId} page ${page}:`,
+            error.message
+        );
         res.status(500).json({ error: `Error scraping page ${page}: ${error.message}` });
     }
 });
 
 function extractDiamonds(title) {
-    const match = title.match(/(\d+)[kK]?/);
-    if (match) {
-        let diamonds = match[1];
-        if (title.toLowerCase().includes("k")) {
-            diamonds = (parseInt(diamonds) * 1000).toString();
-        }
-        if (diamonds === "1") {
-            diamonds = "220";
-        }
-        return diamonds;
+    if (/weekly\s+diamond\s+pass/i.test(title)) {
+        return "220";
     }
+
+    const bonusMatch = title.match(
+        /(\d+)\s*\+\s*(\d+)\s*(?:[Dd]iamond|[Dd]aimond|[Cc]rystal)/i
+    );
+    if (bonusMatch) {
+        return String(
+            parseInt(bonusMatch[1], 10) + parseInt(bonusMatch[2], 10)
+        );
+    }
+
+    const amountMatch = title.match(
+        /(\d+)([kK])?\s*(?:[Dd]iamond|[Dd]aimond|[Cc]rystal|[Bb]-[Cc]hip)/i
+    );
+    if (amountMatch) {
+        const base = parseInt(amountMatch[1], 10);
+        return amountMatch[2] ? String(base * 1000) : String(base);
+    }
+
+    const kMatch = title.match(/(\d+)([kK])\b/);
+    if (kMatch) {
+        return String(parseInt(kMatch[1], 10) * 1000);
+    }
+
+    const fallback = title.match(/(\d+)/);
+    if (fallback) {
+        return fallback[1] === "1" ? "220" : fallback[1];
+    }
+
     return "N/A";
+}
+
+function isGlobalListing(itemName) {
+    const upper = itemName.toUpperCase();
+
+    if (upper.includes("GLOBAL EXCEPT")) return true;
+    if (upper.includes("(GL)")) return true;
+    if (/\bNO\s+INDONESIA\b/.test(upper)) return true;
+    if (/\bNO\s+MALAYSIA\b/.test(upper)) return true;
+
+    const regionalOnlyPatterns = [
+        /\bINDONESIA\s+OK\b/i,
+        /\bINDONESIA\s+ONLY\b/i,
+        /\(\s*INDONESIA\b/i,
+        /\bMALAYSIA\s+ONLY\b/i,
+        /\(\s*MALAYSIA\b/i,
+        /\bMALAYSIA\b/i,
+        /\bSINGAPORE\b/i,
+        /\bPHILIPPINES?\b/i,
+        /\bVIETNAM\b/i,
+        /\bRUSSIA(N)?\b/i
+    ];
+
+    return !regionalOnlyPatterns.some((pattern) => pattern.test(itemName));
 }
 
 function cleanTitle(title) {
     const patternsToRemove = [
-        /\[Instant\]/gi,
-        /,/g,
-        /, /g,
-        / ,/g,
-        /Mobile Legends/gi,
-        /\(NO LOGIN Information Required\)/gi
+        /\[[^\]]+\]\s*/g,
+        /Mobile Legends:\s*/gi,
+        /Mobile Legends\s*/gi,
+        /Bang Bang\s*\([^)]+\)\s*[-–]?\s*/gi,
+        /\(NO LOGIN Information Required\)/gi,
+        /\s*(?:via|Top up)\s+UID\s+By\s+[\w.]+\s*/gi,
+        /\s*open\s+24\s*hr\.?/gi
     ];
 
-    patternsToRemove.forEach(pattern => {
+    patternsToRemove.forEach((pattern) => {
         title = title.replace(pattern, "");
     });
 
-    return title.replace(/\s+/g, " ").trim();
+    return title
+        .replace(/^[\s:–\-]+/, "")
+        .replace(/\s+/g, " ")
+        .trim();
 }
 
 function extractData(html) {
@@ -161,7 +336,7 @@ function extractData(html) {
 
                 const cleanedTitle = cleanTitle(rawTitle);
 
-                if (!cleanedTitle.includes("INDONESIA OK")) {
+                if (isGlobalListing(cleanedTitle)) {
                     items.push({
                         itemName: cleanedTitle,
                         listedPrice: listedPrice.toFixed(2),
@@ -198,8 +373,8 @@ app.post("/api/sellers", async (req, res) => {
     try {
         let sellerName = name;
         if (!sellerName) {
-            const html = await fetchSellerPage(sellerId, 1);
-            sellerName = parseSellerMeta(html, sellerId).sellerName;
+            const { html } = await fetchSellerPageHtml(sellerId);
+            sellerName = parseSellerName(html, sellerId);
         }
 
         const seller = await db.addSeller(String(sellerId), sellerName);
@@ -270,14 +445,38 @@ app.post("/api/sellers/:sellerId/snapshots/import", async (req, res) => {
     }
 });
 
+function registerClientRoutes() {
+    app.use(express.static(clientDist));
+
+    app.get("*", (req, res, next) => {
+        if (req.method !== "GET" || isBackendRoute(req.path)) {
+            return next();
+        }
+
+        res.sendFile(clientIndex, (error) => {
+            if (error) {
+                res.status(503).send(
+                    "Client build missing. Run npm run build, or use Vite at http://localhost:5173 during dev."
+                );
+            }
+        });
+    });
+}
+
 async function startServer() {
     try {
         await db.initDb();
         const snapshots = await db.listSnapshots(db.DEFAULT_SELLER_ID);
 
+        const sellerCount = (await db.listSellers()).length;
+
+        registerClientRoutes();
+
         app.listen(PORT, () => {
             console.log(`🚀 Server running at http://localhost:${PORT}`);
-            console.log(`☁️ Supabase ready — ${snapshots.length} snapshot(s) for Elitedias`);
+            console.log(
+                `☁️ Supabase ready — ${sellerCount} seller(s), ${snapshots.length} Elitedias snapshot(s)`
+            );
         });
     } catch (error) {
         console.error("Failed to start server:", error.message);

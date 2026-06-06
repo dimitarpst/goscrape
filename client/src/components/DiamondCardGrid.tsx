@@ -1,0 +1,200 @@
+import { useMemo, useState } from "react"
+import {
+  ArrowDownAZ,
+  ArrowDownUp,
+  CircleDollarSign,
+  Gem,
+  Layers,
+  Package,
+  Percent,
+  Sparkles,
+  Tag,
+  TrendingDown,
+  TrendingUp,
+  Wallet,
+} from "lucide-react"
+import type { LucideIcon } from "lucide-react"
+import { Badge } from "@/components/ui/badge"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@/components/ui/select"
+import {
+  formatDiamonds,
+  formatEuro,
+  formatPpd,
+  parsePpd,
+} from "@/lib/format"
+import { SORT_OPTIONS, sortDiamondItems, type SortKey } from "@/lib/sort"
+import type { DiamondItem } from "@/types"
+
+const SORT_ICONS: Record<SortKey, LucideIcon> = {
+  "ppd-asc": TrendingDown,
+  "ppd-desc": TrendingUp,
+  "diamonds-desc": Gem,
+  "diamonds-asc": Gem,
+  "price-asc": Wallet,
+  "price-desc": Wallet,
+  "name-asc": ArrowDownAZ,
+  "page-asc": Layers,
+}
+
+interface DiamondCardGridProps {
+  data: DiamondItem[]
+  hasHistory?: boolean
+}
+
+export function DiamondCardGrid({ data, hasHistory = false }: DiamondCardGridProps) {
+  const [sortKey, setSortKey] = useState<SortKey>("ppd-asc")
+
+  const sorted = useMemo(
+    () => sortDiamondItems(data, sortKey),
+    [data, sortKey],
+  )
+
+  const bestPpd = useMemo(() => {
+    if (data.length === 0) return null
+    return [...data].sort(
+      (a, b) => parsePpd(a.pricePerDiamond) - parsePpd(b.pricePerDiamond),
+    )[0]?.pricePerDiamond
+  }, [data])
+
+  if (data.length === 0) {
+    return (
+      <div className="empty-stage rounded-3xl border border-dashed border-border/80 px-6 py-24 text-center">
+        <div className="mx-auto mb-6 flex size-16 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+          <Gem className="size-8" />
+        </div>
+        <h3 className="font-display text-3xl font-bold tracking-tight">
+          {hasHistory ? "Pick a saved scrape" : "Ready when you are"}
+        </h3>
+        <p className="mx-auto mt-3 max-w-md text-lg text-muted-foreground">
+          {hasHistory
+            ? "Choose a snapshot above to view past deals, or hit start for a fresh scrape."
+            : "Hit start and we'll pull every listing, calculate true costs, and rank the best €/diamond deals for you."}
+        </p>
+      </div>
+    )
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Package className="size-4 shrink-0 text-primary/80" />
+          <span>{data.length} listings</span>
+        </div>
+
+        <Select
+          value={sortKey}
+          onValueChange={(value) => value && setSortKey(value as SortKey)}
+        >
+          <SelectTrigger className="h-10 w-full min-w-[220px] gap-2 sm:w-auto">
+            <ArrowDownUp className="size-4 shrink-0 text-primary/80" />
+            <span className="truncate">
+              {SORT_OPTIONS.find((option) => option.key === sortKey)?.label}
+            </span>
+          </SelectTrigger>
+          <SelectContent>
+            {SORT_OPTIONS.map((option) => {
+              const Icon = SORT_ICONS[option.key]
+              return (
+                <SelectItem key={option.key} value={option.key}>
+                  <span className="flex items-center gap-2">
+                    <Icon className="size-3.5" />
+                    {option.label}
+                  </span>
+                </SelectItem>
+              )
+            })}
+          </SelectContent>
+        </Select>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        {sorted.map((item, index) => {
+          const isBest =
+            sortKey === "ppd-asc" &&
+            item.pricePerDiamond === bestPpd &&
+            index === 0
+
+          return (
+            <article
+              key={`${item.itemName}-${item.page}-${index}`}
+              className={`diamond-card animate-card-in rounded-3xl border p-5 ${
+                isBest
+                  ? "diamond-card--best border-primary/60 shadow-[0_0_48px_-12px_oklch(0.62_0.22_25_/_0.55)]"
+                  : "border-border/70 bg-card/70"
+              }`}
+              style={{ animationDelay: `${Math.min(index, 12) * 45}ms` }}
+            >
+              {isBest && (
+                <div className="mb-4 flex items-center gap-2 font-mono text-xs tracking-[0.2em] text-primary uppercase">
+                  <Sparkles className="size-3.5" />
+                  Best deal
+                </div>
+              )}
+
+              <div className="flex items-end justify-between gap-3">
+                <div>
+                  <p className="flex items-center gap-1.5 font-mono text-xs tracking-widest text-muted-foreground uppercase">
+                    <Gem className="size-3.5 text-primary/70" />
+                    Diamonds
+                  </p>
+                  <p className="font-display mt-1 text-4xl font-bold tracking-tight text-foreground">
+                    {formatDiamonds(item.diamonds)}
+                  </p>
+                </div>
+                <Badge variant="secondary" className="gap-1 font-mono">
+                  <Layers className="size-3" />
+                  {item.page}
+                </Badge>
+              </div>
+
+              <div className="mt-5 rounded-2xl bg-muted/40 px-4 py-4">
+                <p className="flex items-center gap-1.5 font-mono text-xs tracking-widest text-muted-foreground uppercase">
+                  <CircleDollarSign className="size-3.5 text-primary/70" />
+                  Per diamond
+                </p>
+                <p className="metric-ppd font-display mt-1 text-3xl font-bold text-primary sm:text-4xl">
+                  {formatPpd(item.pricePerDiamond)}
+                </p>
+              </div>
+
+              <h3 className="mt-4 flex items-start gap-2 line-clamp-2 text-base leading-snug font-medium text-foreground/90">
+                <Package className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                <span>{item.itemName}</span>
+              </h3>
+
+              <div className="mt-4 space-y-2 border-t border-border/60 pt-4 text-sm">
+                <div className="flex items-center gap-2">
+                  <Wallet className="size-3.5 text-primary/80" />
+                  <span className="text-muted-foreground">True cost</span>
+                  <span className="ml-auto font-semibold text-foreground">
+                    {formatEuro(item.price)}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 text-muted-foreground">
+                  <Tag className="size-3.5" />
+                  <span>Listed</span>
+                  <span className="ml-auto">
+                    {formatEuro(item.listedPrice ?? item.price)}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 text-muted-foreground">
+                  <Percent className="size-3.5" />
+                  <span>Fee</span>
+                  <span className="ml-auto">
+                    {formatEuro(item.serviceFee ?? "0")}
+                  </span>
+                </div>
+              </div>
+            </article>
+          )
+        })}
+      </div>
+    </div>
+  )
+}

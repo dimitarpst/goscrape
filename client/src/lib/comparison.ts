@@ -5,12 +5,87 @@ function pctChange(before: number, after: number) {
   return (((after - before) / before) * 100).toFixed(2)
 }
 
+export function parseChangePercent(change: string) {
+  if (change === "N/A") return null
+  const parsed = Number.parseFloat(change)
+  return Number.isNaN(parsed) ? null : parsed
+}
+
+export type BuyerMetric = "price" | "ppd" | "diamonds"
+
+export function getBuyerChangeClass(metric: BuyerMetric, change: string) {
+  const num = parseChangePercent(change)
+  if (num === null) return "text-muted-foreground"
+  if (num === 0) return "text-muted-foreground"
+
+  const improved =
+    metric === "diamonds" ? num > 0 : num < 0
+
+  return improved ? "text-emerald-400" : "text-destructive"
+}
+
+export function getBuyerChangeLabel(metric: BuyerMetric, change: string) {
+  const num = parseChangePercent(change)
+  if (num === null) return "No data"
+  if (num === 0) return "Unchanged"
+
+  const improved =
+    metric === "diamonds" ? num > 0 : num < 0
+
+  if (metric === "ppd") {
+    return improved ? `${Math.abs(num).toFixed(1)}% cheaper per diamond` : `${num.toFixed(1)}% pricier per diamond`
+  }
+  if (metric === "price") {
+    return improved ? `${Math.abs(num).toFixed(1)}% cheaper total` : `${num.toFixed(1)}% pricier total`
+  }
+  return improved
+    ? `${num.toFixed(1)}% more diamonds`
+    : `${Math.abs(num).toFixed(1)}% fewer diamonds`
+}
+
+export interface ComparisonSummary {
+  total: number
+  ppdImproved: number
+  ppdWorse: number
+  ppdSame: number
+  avgPpdChange: number | null
+}
+
+/** Stable key across snapshots — titles change formatting but diamond count does not. */
+export function getComparisonKey(item: DiamondItem): string {
+  const diamonds = Number.parseInt(item.diamonds, 10)
+  if (!Number.isNaN(diamonds)) return String(diamonds)
+  return item.itemName
+}
+
+export function buildComparisonSummary(rows: ComparisonRow[]): ComparisonSummary {
+  let ppdImproved = 0
+  let ppdWorse = 0
+  let ppdSame = 0
+  let ppdSum = 0
+  let ppdCount = 0
+
+  for (const row of rows) {
+    const change = parseChangePercent(row.ppdChange)
+    if (change === null) continue
+    if (change < 0) ppdImproved += 1
+    else if (change > 0) ppdWorse += 1
+    else ppdSame += 1
+    ppdSum += change
+    ppdCount += 1
+  }
+
+  return {
+    total: rows.length,
+    ppdImproved,
+    ppdWorse,
+    ppdSame,
+    avgPpdChange: ppdCount > 0 ? ppdSum / ppdCount : null,
+  }
+}
+
 function getChangeClass(change: string) {
-  if (change === "N/A") return ""
-  const num = parseFloat(change)
-  if (num > 0) return "text-emerald-500"
-  if (num < 0) return "text-destructive"
-  return "text-muted-foreground"
+  return getBuyerChangeClass("ppd", change)
 }
 
 export function buildComparison(
@@ -18,12 +93,12 @@ export function buildComparison(
   snapshot2: DiamondItem[],
 ): ComparisonRow[] {
   const snapshot1Map = Object.fromEntries(
-    snapshot1.map((item) => [item.itemName, item]),
+    snapshot1.map((item) => [getComparisonKey(item), item]),
   )
 
   return snapshot2
     .map((item2) => {
-      const item1 = snapshot1Map[item2.itemName]
+      const item1 = snapshot1Map[getComparisonKey(item2)]
       if (!item1) return null
 
       const price1 = item1.price !== "N/A" ? parseFloat(item1.price) : NaN
@@ -62,6 +137,11 @@ export function buildComparison(
       }
     })
     .filter((row): row is ComparisonRow => row !== null)
+    .sort((a, b) => {
+      const aChange = parseChangePercent(a.ppdChange) ?? 0
+      const bChange = parseChangePercent(b.ppdChange) ?? 0
+      return aChange - bChange
+    })
 }
 
 export { getChangeClass }

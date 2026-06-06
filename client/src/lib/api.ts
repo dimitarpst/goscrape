@@ -48,7 +48,12 @@ export async function saveSnapshot(sellerId: string, items: DiamondItem[]) {
     body: JSON.stringify({ items }),
   })
   if (!response.ok) await parseError(response)
-  return response.json() as Promise<{ id: number; label: string; itemCount: number }>
+  return response.json() as Promise<{
+    id: number
+    label: string
+    createdAt: string
+    itemCount: number
+  }>
 }
 
 export async function loadSnapshot(snapshotId: number) {

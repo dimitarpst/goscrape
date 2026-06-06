@@ -113,7 +113,174 @@
   * {
     @apply border-border outline-ring/50;
   }
-  body {
-    @apply bg-background text-foreground antialiased;
+  html {
+    overflow-x: hidden;
+    scrollbar-gutter: stable;
   }
+
+  body {
+    @apply overflow-x-hidden bg-background font-sans text-foreground antialiased;
+    scrollbar-width: thin;
+    scrollbar-color: oklch(0.35 0.02 260) transparent;
+  }
+
+  body::-webkit-scrollbar {
+    width: 8px;
+  }
+
+  body::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  body::-webkit-scrollbar-thumb {
+    background: oklch(0.32 0.02 260 / 0.8);
+    border-radius: 9999px;
+  }
+
+  body::-webkit-scrollbar-thumb:hover {
+    background: oklch(0.4 0.02 260);
+  }
+}
+
+@theme inline {
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono {
+  font-family: var(--font-mono);
+}
+
+.scrape-overlay {
+  background: oklch(0.1 0.02 260 / 0.92);
+  backdrop-filter: blur(24px);
+}
+
+.scrape-overlay__noise {
+  opacity: 0.04;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+.scrape-overlay__glow {
+  background:
+    radial-gradient(ellipse 60% 50% at 50% 40%, oklch(0.62 0.22 25 / 0.18), transparent),
+    radial-gradient(ellipse 40% 30% at 20% 80%, oklch(0.55 0.14 200 / 0.1), transparent);
+}
+
+.scrape-gem-ring {
+  border: 2px solid oklch(0.62 0.22 25 / 0.35);
+  animation: gem-spin 8s linear infinite;
+}
+
+.scrape-gem-ring::before {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: 9999px;
+  border: 1px dashed oklch(0.62 0.22 25 / 0.25);
+  animation: gem-spin 14s linear infinite reverse;
+}
+
+.scrape-gem-core {
+  background: linear-gradient(
+    145deg,
+    oklch(0.68 0.22 25),
+    oklch(0.52 0.18 25)
+  );
+  box-shadow:
+    0 0 40px oklch(0.62 0.22 25 / 0.45),
+    inset 0 1px 0 oklch(1 0 0 / 0.25);
+  animation: gem-pulse 2.4s ease-in-out infinite;
+}
+
+.scrape-progress-bar {
+  box-shadow: 0 0 16px oklch(0.62 0.22 25 / 0.5);
+}
+
+.diamond-card {
+  backdrop-filter: blur(8px);
+  transition:
+    transform 0.25s ease,
+    border-color 0.25s ease,
+    box-shadow 0.25s ease;
+}
+
+.diamond-card:hover {
+  transform: translateY(-3px);
+}
+
+.diamond-card--best {
+  background: linear-gradient(
+    160deg,
+    oklch(0.2 0.03 25 / 0.9),
+    oklch(0.17 0.02 260 / 0.95)
+  );
+}
+
+.metric-ppd {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.empty-stage {
+  background: linear-gradient(
+    180deg,
+    oklch(0.17 0.015 260 / 0.5),
+    oklch(0.14 0.015 260 / 0.3)
+  );
+}
+
+@keyframes gem-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes gem-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    box-shadow:
+      0 0 40px oklch(0.62 0.22 25 / 0.45),
+      inset 0 1px 0 oklch(1 0 0 / 0.25);
+  }
+  50% {
+    transform: scale(1.04);
+    box-shadow:
+      0 0 56px oklch(0.62 0.22 25 / 0.6),
+      inset 0 1px 0 oklch(1 0 0 / 0.25);
+  }
+}
+
+@keyframes overlay-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes card-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-overlay-in {
+  animation: overlay-in 0.35s ease-out both;
+}
+
+.animate-card-in {
+  animation: card-in 0.5s ease-out both;
 }

@@ -1,33 +1,75 @@
-import { useState } from "react"
-import { ArrowLeft, ExternalLink, Receipt, Trash2 } from "lucide-react"
+import { useEffect, useMemo, useRef, useState } from "react"
+import {
+  ArrowLeft,
+  ExternalLink,
+  Filter,
+  Gamepad2,
+  GitCompareArrows,
+  Globe,
+  History,
+  Trash2,
+  Zap,
+} from "lucide-react"
 import { Link, useNavigate, useParams } from "react-router-dom"
 import { toast } from "sonner"
-import { ComparisonDialog } from "@/components/ComparisonDialog"
-import { DiamondsTable } from "@/components/DiamondsTable"
-import { ScraperControls } from "@/components/ScraperControls"
+import { DiamondCardGrid } from "@/components/DiamondCardGrid"
+import { ScrapeOverlay } from "@/components/ScrapeOverlay"
+import { SnapshotHistoryStrip } from "@/components/SnapshotHistoryStrip"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Progress } from "@/components/ui/progress"
-import { Separator } from "@/components/ui/separator"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@/components/ui/select"
 import { useScraper } from "@/hooks/useScraper"
 import { useSellers } from "@/hooks/useSellers"
-import { saveSnapshot } from "@/lib/api"
-import { sellerStoreUrl } from "@/lib/sellers"
+import { fetchSnapshots, loadSnapshot, saveSnapshot } from "@/lib/api"
+import { formatSnapshotLong, formatSnapshotParts } from "@/lib/datetime"
+import { fetchSellerGames, sellerStoreUrl } from "@/lib/sellers"
+import {
+  countHiddenMlItems,
+  filterMobileLegendsItems,
+  isMobileLegendsGame,
+} from "@/lib/mlFilters"
+import {
+  countHiddenRegionalItems,
+  filterGlobalItems,
+} from "@/lib/regionFilters"
+import {
+  DEFAULT_GAME_ID,
+  DEFAULT_GAME_NAME,
+  ML_DEFAULT_MAX_DIAMONDS,
+  ML_EXPANDED_MAX_DIAMONDS,
+  type DiamondItem,
+  type GameOption,
+} from "@/types"
+import type { SnapshotSummary } from "@/lib/api"
 
 export function SellerPage() {
   const { sellerId = "" } = useParams()
   const navigate = useNavigate()
   const { sellers, loading, removeSeller } = useSellers()
-  const [snapshotVersion, setSnapshotVersion] = useState(0)
+  const savedRunRef = useRef<number | null>(null)
 
   const seller = sellers.find((entry) => entry.sellerId === sellerId)
+  const [gameId, setGameId] = useState(DEFAULT_GAME_ID)
+  const [games, setGames] = useState<GameOption[]>([])
+  const [gamesLoading, setGamesLoading] = useState(true)
+  const [showGamePicker, setShowGamePicker] = useState(false)
+  const [showLargeMlPacks, setShowLargeMlPacks] = useState(false)
+  const [snapshots, setSnapshots] = useState<SnapshotSummary[]>([])
+  const [viewingSnapshotId, setViewingSnapshotId] = useState<string | null>(null)
+  const [snapshotItems, setSnapshotItems] = useState<DiamondItem[]>([])
+  const [snapshotLoadingId, setSnapshotLoadingId] = useState<string | null>(null)
 
   const {
     data,
     status,
     currentPage,
     totalPages,
+    scrapeRunId,
     start,
     pause,
     resume,
@@ -35,7 +77,80 @@ export function SellerPage() {
     isComplete,
     isRunning,
     isPaused,
-  } = useScraper(sellerId, Boolean(seller))
+  } = useScraper(sellerId, gameId, Boolean(seller))
+
+  const dataRef = useRef(data)
+  dataRef.current = data
+
+  useEffect(() => {
+    if (!seller) return
+
+    setGamesLoading(true)
+    setShowGamePicker(false)
+    setShowLargeMlPacks(false)
+    fetchSellerGames(sellerId)
+      .then((options) => {
+        setGames(options)
+        const hasDefault = options.some((game) => game.id === DEFAULT_GAME_ID)
+        setGameId(hasDefault ? DEFAULT_GAME_ID : (options[0]?.id ?? DEFAULT_GAME_ID))
+      })
+      .catch(() => setGames([]))
+      .finally(() => setGamesLoading(false))
+  }, [seller, sellerId])
+
+  useEffect(() => {
+    if (!sellerId) return
+    fetchSnapshots(sellerId)
+      .then(setSnapshots)
+      .catch(() => setSnapshots([]))
+  }, [sellerId, isComplete, scrapeRunId])
+
+  useEffect(() => {
+    if (!isRunning) return
+    setViewingSnapshotId(null)
+    setSnapshotItems([])
+  }, [isRunning])
+
+  const handleViewSnapshot = async (snapshotId: string) => {
+    setSnapshotLoadingId(snapshotId)
+    try {
+      const items = await loadSnapshot(Number(snapshotId))
+      setSnapshotItems(items)
+      setViewingSnapshotId(snapshotId)
+    } catch (error) {
+      toast.error("Could not load snapshot", {
+        description: (error as Error).message,
+      })
+    } finally {
+      setSnapshotLoadingId(null)
+    }
+  }
+
+  const clearSnapshotView = () => {
+    setViewingSnapshotId(null)
+    setSnapshotItems([])
+  }
+
+  useEffect(() => {
+    if (!isComplete || dataRef.current.length === 0 || scrapeRunId === 0) return
+    if (savedRunRef.current === scrapeRunId) return
+
+    savedRunRef.current = scrapeRunId
+
+    void saveSnapshot(sellerId, dataRef.current)
+      .then((saved) => {
+        toast.success("Saved to history", {
+          description: formatSnapshotLong(saved.createdAt, saved.label),
+        })
+        fetchSnapshots(sellerId).then(setSnapshots).catch(() => {})
+      })
+      .catch((error) => {
+        savedRunRef.current = null
+        toast.error("Could not save scrape", {
+          description: (error as Error).message,
+        })
+      })
+  }, [isComplete, scrapeRunId, sellerId])
 
   const progress =
     status === "complete"
@@ -44,154 +159,314 @@ export function SellerPage() {
           ((Math.min(currentPage, totalPages) - 1) / totalPages) * 100,
         )
 
-  const handleSave = async () => {
-    const saved = await saveSnapshot(sellerId, data)
-    toast.success("Snapshot saved", { description: saved.label })
-    setSnapshotVersion((value) => value + 1)
-  }
-
   const handleRemove = async () => {
     await removeSeller(sellerId)
     toast.success("Seller removed")
     navigate("/")
   }
 
-  const statusLabel = {
-    idle: "Ready",
-    running: "Scraping",
-    paused: "Paused",
-    complete: "Complete",
-    stopped: "Stopped",
-  }[status]
+  const selectedGame = games.find((game) => game.id === gameId)?.name
+  const isMobileLegends = gameId === DEFAULT_GAME_ID
+  const activeGameName =
+    selectedGame ??
+    (isMobileLegends ? DEFAULT_GAME_NAME : "Select game")
+  const showOverlay = isRunning || isPaused
+  const usingAlternateGame = showGamePicker || !isMobileLegends
+
+  const sourceDeals = viewingSnapshotId ? snapshotItems : data
+  const viewingSnapshot = snapshots.find(
+    (snapshot) => String(snapshot.id) === viewingSnapshotId,
+  )
+
+  const globalDeals = useMemo(
+    () => filterGlobalItems(sourceDeals),
+    [sourceDeals],
+  )
+
+  const displayedDeals = useMemo(() => {
+    if (!isMobileLegendsGame(gameId)) return globalDeals
+    return filterMobileLegendsItems(globalDeals, showLargeMlPacks)
+  }, [globalDeals, gameId, showLargeMlPacks])
+
+  const hiddenRegionalDeals = useMemo(
+    () => countHiddenRegionalItems(sourceDeals),
+    [sourceDeals],
+  )
+
+  const hiddenMlDeals = useMemo(() => {
+    if (!isMobileLegendsGame(gameId)) return 0
+    return countHiddenMlItems(globalDeals, showLargeMlPacks)
+  }, [globalDeals, gameId, showLargeMlPacks])
+
+  const showHistoryStrip =
+    snapshots.length > 0 && (sourceDeals.length === 0 || viewingSnapshotId)
 
   if (loading) {
     return (
-      <Card className="border-dashed">
-        <CardContent className="py-16 text-center text-muted-foreground">
-          Loading seller...
-        </CardContent>
-      </Card>
+      <div className="py-24 text-center">
+        <p className="font-mono text-sm tracking-widest text-muted-foreground uppercase">
+          Loading seller
+        </p>
+      </div>
     )
   }
 
   if (!seller) {
     return (
-      <Card className="border-dashed">
-        <CardContent className="space-y-4 py-16 text-center">
-          <p className="text-muted-foreground">Seller not found.</p>
-          <Button render={<Link to="/" />}>Back to hub</Button>
-        </CardContent>
-      </Card>
+      <div className="space-y-4 py-24 text-center">
+        <p className="text-lg text-muted-foreground">Seller not found.</p>
+        <Button render={<Link to="/" />}>Back to hub</Button>
+      </div>
     )
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="space-y-3">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="-ml-2 gap-2 text-muted-foreground"
-            render={<Link to="/" />}
-          >
-            <ArrowLeft className="size-4" />
-            All sellers
-          </Button>
+    <>
+      <ScrapeOverlay
+        open={showOverlay}
+        status={status}
+        sellerName={seller.name}
+        currentPage={currentPage}
+        totalPages={totalPages}
+        itemCount={data.length}
+        progress={progress}
+        onPause={pause}
+        onResume={resume}
+        onStop={stop}
+      />
 
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-              {seller.name}
-            </h1>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Seller {seller.sellerId}
-            </p>
+      <div className="space-y-8">
+        <div className="flex flex-wrap items-start justify-between gap-6">
+          <div className="space-y-4">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="-ml-2 gap-2 text-muted-foreground"
+              render={<Link to="/" />}
+            >
+              <ArrowLeft className="size-4" />
+              All sellers
+            </Button>
+
+            <div>
+              <p className="font-mono text-xs tracking-[0.3em] text-primary uppercase">
+                Seller {seller.sellerId}
+              </p>
+              <h1 className="font-display mt-2 text-4xl font-bold tracking-tight sm:text-5xl">
+                {seller.name}
+              </h1>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {viewingSnapshotId && viewingSnapshot && (
+              <Badge variant="secondary" className="gap-1.5 px-3 py-1 text-sm">
+                <History className="size-3.5" />
+                Viewing archive
+              </Badge>
+            )}
+            {isComplete && !viewingSnapshotId && (
+              <Badge className="gap-1.5 px-3 py-1 text-sm">
+                <History className="size-3.5" />
+                In history
+              </Badge>
+            )}
+            <a
+              href={sellerStoreUrl(seller.sellerId)}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 rounded-full border border-border px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary"
+            >
+              Kaleoz
+              <ExternalLink className="size-3.5" />
+            </a>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-muted-foreground hover:text-destructive"
+              onClick={() => void handleRemove()}
+              disabled={isRunning || isPaused}
+            >
+              <Trash2 className="size-4" />
+              Remove
+            </Button>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge variant={isRunning ? "default" : "outline"}>{statusLabel}</Badge>
-          <Badge variant="secondary">{totalPages} pages</Badge>
-          <a
-            href={sellerStoreUrl(seller.sellerId)}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-primary"
-          >
-            Kaleoz
-            <ExternalLink className="size-3.5" />
-          </a>
+        <div className="flex flex-col gap-4 rounded-3xl border border-border/70 bg-card/50 p-5 backdrop-blur lg:flex-row lg:items-center lg:justify-between">
+          <div className="min-w-0 space-y-3">
+            <div className="flex items-center gap-3">
+              <div className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+                <Gamepad2 className="size-5" />
+              </div>
+              <div className="min-w-0">
+                <p className="font-mono text-[10px] tracking-[0.25em] text-muted-foreground uppercase">
+                  {usingAlternateGame ? "Custom game" : "Default game"}
+                </p>
+                <p className="font-display truncate text-xl font-bold tracking-tight sm:text-2xl">
+                  {activeGameName}
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  {totalPages} page{totalPages === 1 ? "" : "s"} on Kaleoz
+                </p>
+              </div>
+            </div>
+
+            {usingAlternateGame && (
+              <Select
+                value={gameId}
+                onValueChange={(value) => {
+                  if (!value) return
+                  setGameId(value)
+                  if (value === DEFAULT_GAME_ID) {
+                    setShowGamePicker(false)
+                  }
+                }}
+                disabled={
+                  gamesLoading || isRunning || isPaused || games.length === 0
+                }
+              >
+                <SelectTrigger className="h-11 w-full max-w-md">
+                  <span className="truncate text-left">
+                    {gamesLoading ? "Loading games…" : activeGameName}
+                  </span>
+                </SelectTrigger>
+                <SelectContent className="max-h-72">
+                  {games.map((game) => (
+                    <SelectItem key={game.id} value={game.id}>
+                      {game.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            {isMobileLegends && !showGamePicker ? (
+              <Button
+                variant="outline"
+                className="h-12 px-6"
+                onClick={() => setShowGamePicker(true)}
+                disabled={showOverlay || gamesLoading}
+              >
+                Choose another game
+              </Button>
+            ) : (
+              <Button
+                variant="ghost"
+                className="h-12 px-4 text-muted-foreground"
+                onClick={() => {
+                  setGameId(DEFAULT_GAME_ID)
+                  setShowGamePicker(false)
+                }}
+                disabled={showOverlay || gamesLoading}
+              >
+                Back to Mobile Legends
+              </Button>
+            )}
+
+            <Button
+              size="lg"
+              onClick={() => void start()}
+              disabled={showOverlay}
+              className="h-12 gap-2 px-8 text-base font-semibold shadow-[0_0_32px_-8px_oklch(0.62_0.22_25_/_0.7)]"
+            >
+              <Zap className="size-4" />
+              {data.length > 0 && !showOverlay ? "Scrape again" : "Start scraping"}
+            </Button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-display text-2xl font-bold tracking-tight">
+              Deals
+            </h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              True cost = listed + 4.4% + €0.22 · scrapes auto-save to history
+            </p>
+          </div>
           <Button
-            variant="ghost"
-            size="sm"
-            className="text-muted-foreground hover:text-destructive"
-            onClick={() => void handleRemove()}
-            disabled={isRunning || isPaused}
+            variant="outline"
+            size="lg"
+            className="gap-2"
+            render={<Link to={`/seller/${sellerId}/compare`} />}
           >
-            <Trash2 className="size-4" />
-            Remove
+            <GitCompareArrows className="size-4" />
+            Compare history
           </Button>
         </div>
-      </div>
 
-      <div className="grid gap-4 lg:grid-cols-[1fr_280px]">
-        <Card className="border-border/80 bg-card/80">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base">Scraper</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <ScraperControls
-              status={status}
-              currentPage={currentPage}
-              totalPages={totalPages}
-              onStart={() => void start()}
-              onPause={pause}
-              onResume={resume}
-              onStop={stop}
-              onSave={handleSave}
-              canSave={isComplete && data.length > 0}
-            />
+        {viewingSnapshot && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/25 bg-primary/5 px-4 py-3">
+            <p className="text-sm">
+              <span className="text-muted-foreground">Showing saved scrape · </span>
+              <span className="font-medium">
+                {formatSnapshotParts(viewingSnapshot.createdAt, viewingSnapshot.label).long}
+              </span>
+            </p>
+            <Button variant="ghost" size="sm" onClick={clearSnapshotView}>
+              Exit archive
+            </Button>
+          </div>
+        )}
 
-            {(isRunning || isPaused) && (
-              <div className="space-y-2">
-                <div className="flex justify-between text-sm text-muted-foreground">
-                  <span>Progress</span>
-                  <span>{progress}%</span>
-                </div>
-                <Progress value={progress} />
-              </div>
+        {showHistoryStrip && (
+          <SnapshotHistoryStrip
+            snapshots={snapshots}
+            selectedId={viewingSnapshotId}
+            loadingId={snapshotLoadingId}
+            onSelect={(id) => void handleViewSnapshot(id)}
+          />
+        )}
+
+        {sourceDeals.length > 0 && (
+          <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-border/60 bg-muted/20 px-4 py-3">
+            <Badge variant="secondary" className="gap-1.5 px-3 py-1">
+              <Globe className="size-3.5" />
+              Global only
+            </Badge>
+            {hiddenRegionalDeals > 0 && (
+              <span className="text-sm text-muted-foreground">
+                {hiddenRegionalDeals} regional listing
+                {hiddenRegionalDeals === 1 ? "" : "s"} hidden
+              </span>
             )}
-          </CardContent>
-        </Card>
 
-        <Card className="border-primary/20 bg-card/80">
-          <CardHeader className="pb-3">
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Receipt className="size-4 text-primary" />
-              Fee
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3 text-sm">
-            <div className="rounded-lg bg-muted/60 px-3 py-2 font-mono text-foreground">
-              listed + (listed × 4.4%) + €0.22
-            </div>
-            <Separator />
-            <p className="text-muted-foreground">{data.length} items loaded</p>
-          </CardContent>
-        </Card>
-      </div>
+            {isMobileLegends && globalDeals.length > 0 && (
+              <>
+                <Badge variant="secondary" className="gap-1.5 px-3 py-1">
+                  <Filter className="size-3.5" />
+                  {showLargeMlPacks
+                    ? `Up to ${ML_EXPANDED_MAX_DIAMONDS.toLocaleString()} diamonds`
+                    : `Up to ${ML_DEFAULT_MAX_DIAMONDS.toLocaleString()} diamonds`}
+                </Badge>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowLargeMlPacks((value) => !value)}
+                >
+                  {showLargeMlPacks
+                    ? "Smaller packs only"
+                    : `Show up to ${ML_EXPANDED_MAX_DIAMONDS.toLocaleString()}`}
+                </Button>
+                {hiddenMlDeals > 0 && (
+                  <span className="text-sm text-muted-foreground">
+                    {hiddenMlDeals} large pack{hiddenMlDeals === 1 ? "" : "s"} hidden
+                    {showLargeMlPacks ? " (5,000+ never shown)" : ""}
+                  </span>
+                )}
+              </>
+            )}
+          </div>
+        )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-medium">Results</h2>
-        <ComparisonDialog
-          key={snapshotVersion}
-          sellerId={seller.sellerId}
-          currentData={data}
-          includeCurrent={isComplete}
+        <DiamondCardGrid
+          data={displayedDeals}
+          hasHistory={snapshots.length > 0}
         />
       </div>
-
-      <DiamondsTable data={data} />
-    </div>
+    </>
   )
 }

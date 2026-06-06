@@ -3,6 +3,10 @@ require("dotenv").config();
 const { createClient } = require("@supabase/supabase-js");
 
 const DEFAULT_SELLER_ID = "2382356";
+const DEFAULT_SELLERS = [
+    { seller_id: DEFAULT_SELLER_ID, name: "Elitedias" },
+    { seller_id: "5105106", name: "InblackmTH" }
+];
 
 let supabase;
 
@@ -47,6 +51,32 @@ function mapSeller(row) {
     };
 }
 
+function parseSnapshotLabel(label) {
+    const match = label.match(
+        /^(\d{2})-(\d{2})-(\d{4})\s*:\s*(\d{2})[-:](\d{2})(?:[-:](\d{2}))?$/
+    );
+    if (!match) return null;
+
+    const [, dd, mm, yyyy, hh, min, sec] = match;
+    const date = new Date(
+        Number(yyyy),
+        Number(mm) - 1,
+        Number(dd),
+        Number(hh),
+        Number(min),
+        Number(sec ?? 0)
+    );
+
+    return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function snapshotSortTime(row) {
+    const fromLabel = parseSnapshotLabel(row.label);
+    if (fromLabel) return fromLabel.getTime();
+    const fromCreated = new Date(row.created_at).getTime();
+    return Number.isNaN(fromCreated) ? 0 : fromCreated;
+}
+
 function mapSnapshotSummary(row) {
     return {
         id: row.id,
@@ -59,10 +89,7 @@ function mapSnapshotSummary(row) {
 async function ensureDefaultSeller() {
     const { error } = await getClient()
         .from("sellers")
-        .upsert(
-            { seller_id: DEFAULT_SELLER_ID, name: "Elitedias" },
-            { onConflict: "seller_id" }
-        );
+        .upsert(DEFAULT_SELLERS, { onConflict: "seller_id" });
 
     if (error) throw error;
 }
@@ -126,10 +153,18 @@ async function listSnapshots(sellerId) {
         .from("snapshots")
         .select("id, seller_id, label, created_at")
         .eq("seller_id", sellerId)
-        .order("label", { ascending: false });
+        .order("created_at", { ascending: false });
 
     if (error) throw error;
-    return (data ?? []).map(mapSnapshotSummary);
+    return (data ?? [])
+        .map(mapSnapshotSummary)
+        .sort((a, b) => {
+            const rowA = { label: a.label, created_at: a.createdAt };
+            const rowB = { label: b.label, created_at: b.createdAt };
+            const diff = snapshotSortTime(rowB) - snapshotSortTime(rowA);
+            if (diff !== 0) return diff;
+            return b.id - a.id;
+        });
 }
 
 async function getSnapshot(snapshotId) {
@@ -168,7 +203,7 @@ async function saveSnapshot(sellerId, items) {
             label,
             items_json: normalized
         })
-        .select("id")
+        .select("id, created_at")
         .single();
 
     if (error) throw error;
@@ -176,6 +211,7 @@ async function saveSnapshot(sellerId, items) {
     return {
         id: data.id,
         label,
+        createdAt: data.created_at,
         itemCount: normalized.length
     };
 }

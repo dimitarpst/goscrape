@@ -4,22 +4,36 @@ import type { DiamondItem, ScrapeStatus } from "@/types"
 
 const API_URL = "/scrapePage"
 
-export function useScraper(sellerId: string, enabled: boolean) {
+export function useScraper(
+  sellerId: string,
+  gameId: string,
+  enabled: boolean,
+) {
   const [data, setData] = useState<DiamondItem[]>([])
   const [status, setStatus] = useState<ScrapeStatus>("idle")
   const [currentPage, setCurrentPage] = useState(1)
   const [totalPages, setTotalPages] = useState(1)
+  const [scrapeRunId, setScrapeRunId] = useState(0)
   const abortRef = useRef<AbortController | null>(null)
   const pausedRef = useRef(false)
   const stoppedRef = useRef(false)
 
   useEffect(() => {
+    abortRef.current?.abort()
+    pausedRef.current = false
+    stoppedRef.current = false
+    setData([])
+    setCurrentPage(1)
+    setStatus("idle")
+  }, [sellerId, gameId])
+
+  useEffect(() => {
     if (!enabled) return
 
-    fetchSellerMeta(sellerId)
+    fetchSellerMeta(sellerId, gameId)
       .then((meta) => setTotalPages(meta.totalPages))
       .catch(() => setTotalPages(1))
-  }, [sellerId, enabled])
+  }, [sellerId, gameId, enabled])
 
   useEffect(() => {
     return () => {
@@ -34,7 +48,7 @@ export function useScraper(sellerId: string, enabled: boolean) {
       abortRef.current = controller
 
       const response = await fetch(
-        `${API_URL}?sellerId=${sellerId}&page=${page}`,
+        `${API_URL}?sellerId=${sellerId}&gameId=${gameId}&page=${page}`,
         { signal: controller.signal },
       )
 
@@ -55,7 +69,7 @@ export function useScraper(sellerId: string, enabled: boolean) {
         page: payload.page,
       }))
     },
-    [sellerId],
+    [sellerId, gameId],
   )
 
   const runScrapeLoop = useCallback(
@@ -100,15 +114,16 @@ export function useScraper(sellerId: string, enabled: boolean) {
     stoppedRef.current = false
     setData([])
     setCurrentPage(1)
+    setScrapeRunId((value) => value + 1)
 
     try {
-      const meta = await fetchSellerMeta(sellerId)
+      const meta = await fetchSellerMeta(sellerId, gameId)
       setTotalPages(meta.totalPages)
       void runScrapeLoop(1, meta.totalPages)
     } catch {
       void runScrapeLoop(1)
     }
-  }, [runScrapeLoop, sellerId])
+  }, [gameId, runScrapeLoop, sellerId])
 
   const pause = useCallback(() => {
     pausedRef.current = true
@@ -134,6 +149,7 @@ export function useScraper(sellerId: string, enabled: boolean) {
     status,
     currentPage,
     totalPages,
+    scrapeRunId,
     start,
     pause,
     resume,

@@ -27,10 +27,10 @@ export function SellerDoor({ seller, index }: SellerDoorProps) {
         </div>
 
         <div>
-          <h2 className="text-xl font-semibold tracking-tight text-foreground">
+          <h2 className="font-display text-2xl font-bold tracking-tight text-foreground">
             {seller.name}
           </h2>
-          <p className="mt-1 text-sm text-muted-foreground">
+          <p className="mt-1 font-mono text-xs tracking-wider text-muted-foreground uppercase">
             Seller {seller.sellerId}
           </p>
         </div>

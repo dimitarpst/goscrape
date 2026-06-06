@@ -25,10 +25,20 @@ export function HomePage() {
   }
 
   return (
-    <div className="space-y-8">
-      <Card className="border-border/80 bg-card/80 backdrop-blur">
+    <div className="space-y-10">
+      <div className="space-y-2">
+        <h1 className="font-display text-4xl font-bold tracking-tight sm:text-5xl">
+          Pick a seller
+        </h1>
+        <p className="max-w-xl text-lg text-muted-foreground">
+          Scrape live Kaleoz listings, see true €/diamond instantly, and compare
+          snapshots in seconds.
+        </p>
+      </div>
+
+      <Card className="rounded-3xl border-border/80 bg-card/60 backdrop-blur">
         <CardHeader>
-          <CardTitle className="text-base">Add Seller</CardTitle>
+          <CardTitle className="font-display text-xl">Add seller</CardTitle>
         </CardHeader>
         <CardContent>
           <AddSellerForm onAdd={handleAddSeller} />
@@ -37,7 +47,9 @@ export function HomePage() {
 
       <div className="space-y-4">
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-medium">Choose a seller</h2>
+          <h2 className="font-display text-2xl font-bold tracking-tight">
+            Your sellers
+          </h2>
           <Badge variant="secondary">{sellers.length} doors</Badge>
         </div>
 
