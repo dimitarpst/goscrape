@@ -1,0 +1,76 @@
+import { toast } from "sonner"
+import { AddSellerForm } from "@/components/AddSellerForm"
+import { SellerDoor } from "@/components/SellerDoor"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { useSellers } from "@/hooks/useSellers"
+import { useNavigate } from "react-router-dom"
+
+export function HomePage() {
+  const navigate = useNavigate()
+  const { sellers, loading, error, addSeller, refreshSellers } = useSellers()
+
+  const handleAddSeller = async (input: string) => {
+    try {
+      const seller = await addSeller(input)
+      toast.success("Seller added", {
+        description: `${seller.name} is ready to scrape`,
+      })
+      navigate(`/seller/${seller.sellerId}`)
+    } catch (error) {
+      toast.error((error as Error).message)
+      throw error
+    }
+  }
+
+  return (
+    <div className="space-y-8">
+      <Card className="border-border/80 bg-card/80 backdrop-blur">
+        <CardHeader>
+          <CardTitle className="text-base">Add Seller</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <AddSellerForm onAdd={handleAddSeller} />
+        </CardContent>
+      </Card>
+
+      <div className="space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-medium">Choose a seller</h2>
+          <Badge variant="secondary">{sellers.length} doors</Badge>
+        </div>
+
+        {loading ? (
+          <Card className="border-dashed">
+            <CardContent className="py-16 text-center text-muted-foreground">
+              Loading sellers...
+            </CardContent>
+          </Card>
+        ) : error ? (
+          <Card className="border-destructive/40 bg-destructive/5">
+            <CardContent className="space-y-3 py-10 text-center">
+              <p className="font-medium text-foreground">
+                Could not reach the API
+              </p>
+              <p className="text-sm text-muted-foreground">{error}</p>
+              <Button onClick={() => void refreshSellers()}>Retry</Button>
+            </CardContent>
+          </Card>
+        ) : sellers.length === 0 ? (
+          <Card className="border-dashed">
+            <CardContent className="py-16 text-center text-muted-foreground">
+              No sellers yet. Add one above to open your first door.
+            </CardContent>
+          </Card>
+        ) : (
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {sellers.map((seller, index) => (
+              <SellerDoor key={seller.sellerId} seller={seller} index={index} />
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

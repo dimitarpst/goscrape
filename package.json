@@ -4,6 +4,8 @@
   "main": "index.js",
   "scripts": {
     "start": "node server.js",
+    "dev": "concurrently \"node server.js\" \"npm run dev --prefix client\"",
+    "build": "npm run build --prefix client",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "keywords": [],
@@ -11,9 +13,14 @@
   "license": "ISC",
   "description": "",
   "dependencies": {
+    "@supabase/supabase-js": "^2.107.0",
     "axios": "^1.8.3",
     "cors": "^2.8.5",
+    "dotenv": "^17.4.2",
     "express": "^4.21.2",
     "jsdom": "^26.0.0"
+  },
+  "devDependencies": {
+    "concurrently": "^10.0.3"
   }
 }
