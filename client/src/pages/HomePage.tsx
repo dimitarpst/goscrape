@@ -6,7 +6,8 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useSellers } from "@/hooks/useSellers"
-import { useNavigate } from "react-router-dom"
+import { Scale } from "lucide-react"
+import { Link, useNavigate } from "react-router-dom"
 
 export function HomePage() {
   const navigate = useNavigate()
@@ -36,6 +37,29 @@ export function HomePage() {
           and compares snapshots in seconds.
         </p>
       </div>
+
+      {sellers.length >= 2 && (
+        <Card className="rounded-3xl border-primary/25 bg-primary/5 backdrop-blur">
+          <CardContent className="flex flex-col gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="flex items-center gap-2 font-mono text-xs tracking-[0.3em] text-primary uppercase">
+                <Scale className="size-3.5" />
+                Cross-seller market
+              </p>
+              <h2 className="font-display mt-2 text-2xl font-bold tracking-tight">
+                Who has the best deal?
+              </h2>
+              <p className="mt-1 max-w-lg text-sm text-muted-foreground">
+                Match pack sizes across all your sellers and see who wins on
+                true €/unit pricing.
+              </p>
+            </div>
+            <Button size="lg" render={<Link to="/market" />}>
+              Open market compare
+            </Button>
+          </CardContent>
+        </Card>
+      )}
 
       <Card className="rounded-3xl border-border/80 bg-card/60 backdrop-blur">
         <CardHeader>

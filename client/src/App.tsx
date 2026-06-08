@@ -5,6 +5,7 @@ import { ChatProvider } from "@/context/ChatContext"
 import { ChatPage } from "@/pages/ChatPage"
 import { ComparePage } from "@/pages/ComparePage"
 import { HomePage } from "@/pages/HomePage"
+import { MarketPage } from "@/pages/MarketPage"
 import { SellerPage } from "@/pages/SellerPage"
 
 function App() {
@@ -15,6 +16,7 @@ function App() {
           <Routes>
             <Route path="/" element={<HomePage />} />
             <Route path="/chat" element={<ChatPage />} />
+            <Route path="/market" element={<MarketPage />} />
             <Route path="/seller/:sellerId" element={<SellerPage />} />
             <Route path="/seller/:sellerId/compare" element={<ComparePage />} />
           </Routes>

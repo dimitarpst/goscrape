@@ -1,6 +1,6 @@
 import { getGameCurrencyLabels } from "@/lib/gameConfig"
 import { parsePpd } from "@/lib/format"
-import type { DiamondItem } from "@/types"
+import type { CrossSellerRow, DiamondItem } from "@/types"
 
 export type SortKey =
   | "ppd-asc"
@@ -58,6 +58,54 @@ export function sortDiamondItems(items: DiamondItem[], sortKey: SortKey) {
         return a.itemName.localeCompare(b.itemName)
       case "page-asc":
         return a.page - b.page || a.itemName.localeCompare(b.itemName)
+      default:
+        return 0
+    }
+  })
+
+  return sorted
+}
+
+function getBestListing(row: CrossSellerRow) {
+  if (row.bestSellerId && row.bySeller[row.bestSellerId]) {
+    return row.bySeller[row.bestSellerId]
+  }
+  return Object.values(row.bySeller).find(Boolean) ?? null
+}
+
+export function sortCrossSellerRows(rows: CrossSellerRow[], sortKey: SortKey) {
+  const sorted = [...rows]
+
+  sorted.sort((a, b) => {
+    const aBest = getBestListing(a)
+    const bBest = getBestListing(b)
+
+    switch (sortKey) {
+      case "ppd-asc":
+        return (
+          parsePpd(aBest?.pricePerUnit ?? "999") -
+          parsePpd(bBest?.pricePerUnit ?? "999")
+        )
+      case "ppd-desc":
+        return (
+          parsePpd(bBest?.pricePerUnit ?? "0") -
+          parsePpd(aBest?.pricePerUnit ?? "0")
+        )
+      case "diamonds-desc":
+        return parseDiamonds(b.quantity) - parseDiamonds(a.quantity)
+      case "diamonds-asc":
+        return parseDiamonds(a.quantity) - parseDiamonds(b.quantity)
+      case "price-asc":
+        return parsePrice(aBest?.price ?? "999") - parsePrice(bBest?.price ?? "999")
+      case "price-desc":
+        return parsePrice(bBest?.price ?? "0") - parsePrice(aBest?.price ?? "0")
+      case "name-asc":
+        return (aBest?.itemName ?? "").localeCompare(bBest?.itemName ?? "")
+      case "page-asc": {
+        const aPage = aBest?.page ?? 0
+        const bPage = bBest?.page ?? 0
+        return aPage - bPage || (aBest?.itemName ?? "").localeCompare(bBest?.itemName ?? "")
+      }
       default:
         return 0
     }

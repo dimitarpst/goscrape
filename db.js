@@ -183,6 +183,46 @@ async function removeSeller(sellerId) {
     if (error) throw error;
 }
 
+async function getLatestSnapshotSummary(sellerId, gameId) {
+    const snapshots = await listSnapshots(sellerId, gameId);
+    return snapshots[0] ?? null;
+}
+
+async function listLatestSnapshotsForGame(gameId, sellerIds) {
+    const sellers =
+        sellerIds?.length > 0
+            ? (
+                  await Promise.all(
+                      sellerIds.map(async (sellerId) => {
+                          const seller = await getSeller(sellerId);
+                          return seller ? [seller] : [];
+                      })
+                  )
+              ).flat()
+            : await listSellers();
+
+    const results = [];
+
+    for (const seller of sellers) {
+        const latest = await getLatestSnapshotSummary(seller.sellerId, gameId);
+        if (!latest) continue;
+
+        const detail = await getSnapshot(latest.id);
+        results.push({
+            sellerId: seller.sellerId,
+            sellerName: seller.name,
+            snapshotId: latest.id,
+            snapshotLabel: latest.label,
+            createdAt: latest.createdAt,
+            gameId: latest.gameId,
+            gameName: latest.gameName,
+            itemCount: detail?.items.length ?? 0
+        });
+    }
+
+    return results;
+}
+
 async function listSnapshots(sellerId, gameId) {
     let query = getClient()
         .from("snapshots")
@@ -393,6 +433,8 @@ module.exports = {
     getSeller,
     removeSeller,
     listSnapshots,
+    getLatestSnapshotSummary,
+    listLatestSnapshotsForGame,
     getSnapshot,
     deleteSnapshot,
     saveSnapshot,

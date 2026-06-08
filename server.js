@@ -7,6 +7,8 @@ const path = require("path");
 const { JSDOM } = require("jsdom");
 const db = require("./db");
 const { handleChat } = require("./chat");
+const { buildCrossSellerComparison } = require("./comparison");
+const { prepareItemsForCompare, ML_DEFAULT_MAX_DIAMONDS } = require("./filters");
 
 const app = express();
 const PORT = 3000;
@@ -502,6 +504,115 @@ app.get("/api/snapshots/:snapshotId", async (req, res) => {
             items: snapshot.items
         });
     } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+function parseSnapshotMap(raw) {
+    if (!raw) return {};
+
+    const map = {};
+    for (const part of String(raw).split(",")) {
+        const [sellerId, snapshotId] = part.split(":").map((s) => s.trim());
+        if (!sellerId || !snapshotId) continue;
+        map[sellerId] = Number(snapshotId);
+    }
+    return map;
+}
+
+app.get("/api/sellers/latest-snapshots", async (req, res) => {
+    const gameId = req.query.gameId || DEFAULT_GAME_ID;
+    const sellerIds = req.query.sellers
+        ? String(req.query.sellers).split(",").map((s) => s.trim()).filter(Boolean)
+        : undefined;
+
+    try {
+        res.json(await db.listLatestSnapshotsForGame(gameId, sellerIds));
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+app.get("/api/compare/cross", async (req, res) => {
+    const gameId = String(req.query.gameId || DEFAULT_GAME_ID);
+    const sellerIds = req.query.sellers
+        ? String(req.query.sellers).split(",").map((s) => s.trim()).filter(Boolean)
+        : null;
+    const snapshotMap = parseSnapshotMap(req.query.snapshotMap);
+    const applyMlFilters = req.query.applyMlFilters !== "false";
+    const maxDiamonds = Number.parseInt(req.query.maxDiamonds, 10) || ML_DEFAULT_MAX_DIAMONDS;
+
+    try {
+        const latestSummaries = await db.listLatestSnapshotsForGame(
+            gameId,
+            sellerIds ?? undefined
+        );
+
+        if (latestSummaries.length === 0) {
+            return res.json({
+                gameId,
+                gameName: null,
+                sellers: [],
+                rows: [],
+                summary: {
+                    totalListings: 0,
+                    matchedAcrossSellers: 0,
+                    sellerOnlyKeys: {},
+                    winCounts: {},
+                    avgSpreadPct: null
+                }
+            });
+        }
+
+        const selected = latestSummaries.filter(
+            (entry) => !sellerIds || sellerIds.includes(entry.sellerId)
+        );
+
+        const sellerSnapshots = [];
+
+        for (const entry of selected) {
+            const snapshotId = snapshotMap[entry.sellerId] ?? entry.snapshotId;
+            const snapshot = await db.getSnapshot(snapshotId);
+            if (!snapshot) continue;
+
+            sellerSnapshots.push({
+                sellerId: entry.sellerId,
+                sellerName: entry.sellerName,
+                snapshotId: snapshot.id,
+                snapshotLabel: snapshot.label,
+                createdAt: snapshot.createdAt,
+                items: prepareItemsForCompare(snapshot.items, gameId, {
+                    applyMlFilters,
+                    maxDiamonds
+                })
+            });
+        }
+
+        const { rows, summary } = buildCrossSellerComparison(
+            sellerSnapshots,
+            gameId
+        );
+
+        res.json({
+            gameId,
+            gameName: sellerSnapshots[0]
+                ? (
+                      await db.getSnapshot(sellerSnapshots[0].snapshotId)
+                  )?.gameName ?? null
+                : null,
+            sellers: sellerSnapshots.map((entry) => ({
+                sellerId: entry.sellerId,
+                sellerName: entry.sellerName,
+                snapshotId: entry.snapshotId,
+                snapshotLabel: entry.snapshotLabel,
+                createdAt: entry.createdAt,
+                itemCount: entry.items.length
+            })),
+            rows,
+            summary
+        });
+    } catch (error) {
+        console.error("Cross compare error:", error.message);
         res.status(500).json({ error: error.message });
     }
 });

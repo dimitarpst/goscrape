@@ -1,4 +1,4 @@
-import { isMobileLegendsGame } from "@/lib/gameConfig"
+import { isMobileLegendsGame, isPgrGame } from "@/lib/gameConfig"
 import type { ComparisonRow, DiamondItem } from "@/types"
 
 function pctChange(before: number, after: number) {
@@ -63,12 +63,18 @@ function normalizeItemName(name: string) {
   return name.toUpperCase().replace(/[^A-Z0-9]/g, "")
 }
 
-/** ML matches by diamond count; other games match by listing title. */
+/** ML & PGR match by quantity; other games fall back to normalized title. */
 export function getComparisonKey(item: DiamondItem, gameId?: string): string {
-  if (!gameId || isMobileLegendsGame(gameId)) {
-    const diamonds = Number.parseInt(item.diamonds, 10)
-    if (!Number.isNaN(diamonds)) return String(diamonds)
+  const qty = Number.parseInt(item.diamonds, 10)
+
+  if (gameId && (isMobileLegendsGame(gameId) || isPgrGame(gameId))) {
+    if (!Number.isNaN(qty)) return String(qty)
   }
+
+  if (!Number.isNaN(qty) && (!gameId || isMobileLegendsGame(gameId))) {
+    return String(qty)
+  }
+
   return normalizeItemName(item.itemName)
 }
 

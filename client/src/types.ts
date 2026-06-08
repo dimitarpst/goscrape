@@ -47,3 +47,59 @@ export interface ComparisonRow {
 }
 
 export type ScrapeStatus = "idle" | "running" | "paused" | "complete" | "stopped"
+
+export interface CrossSellerListing {
+  price: string
+  pricePerUnit: string
+  listedPrice: string
+  serviceFee: string
+  quantity: string
+  itemName: string
+  imageUrl: string | null
+  snapshotId: number
+  snapshotLabel: string
+  page: number
+}
+
+export interface CrossSellerRow {
+  matchKey: string
+  quantity: string
+  imageUrl: string | null
+  itemNames: Record<string, string>
+  bySeller: Record<string, CrossSellerListing | null>
+  bestSellerId: string | null
+  worstSellerId: string | null
+  sellerCount: number
+  spreadPct: string
+  savingsPerUnit: string
+}
+
+export interface CrossSellerSellerMeta {
+  sellerId: string
+  sellerName: string
+  snapshotId: number
+  snapshotLabel: string
+  createdAt: string
+  itemCount: number
+}
+
+export interface CrossSellerSummary {
+  totalListings: number
+  matchedAcrossSellers: number
+  sellerOnlyKeys: Record<string, number>
+  winCounts: Record<string, number>
+  avgSpreadPct: number | null
+}
+
+export interface CrossSellerResponse {
+  gameId: string
+  gameName: string | null
+  sellers: CrossSellerSellerMeta[]
+  rows: CrossSellerRow[]
+  summary: CrossSellerSummary
+}
+
+export interface LatestSnapshotMeta extends CrossSellerSellerMeta {
+  gameId: string
+  gameName: string | null
+}

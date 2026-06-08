@@ -7,6 +7,7 @@ import {
   GitCompareArrows,
   Globe,
   History,
+  Scale,
   Trash2,
   Zap,
 } from "lucide-react"
@@ -510,15 +511,26 @@ export function SellerPage() {
               True cost = listed + 4.4% + €0.22 · scrapes auto-save to history
             </p>
           </div>
-          <Button
-            variant="outline"
-            size="lg"
-            className="gap-2"
-            render={<Link to={`/seller/${sellerId}/compare?gameId=${gameId}`} />}
-          >
-            <GitCompareArrows className="size-4" />
-            Compare history
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              size="lg"
+              className="gap-2"
+              render={<Link to={`/market?gameId=${gameId}`} />}
+            >
+              <Scale className="size-4" />
+              Compare sellers
+            </Button>
+            <Button
+              variant="outline"
+              size="lg"
+              className="gap-2"
+              render={<Link to={`/seller/${sellerId}/compare?gameId=${gameId}`} />}
+            >
+              <GitCompareArrows className="size-4" />
+              Compare history
+            </Button>
+          </div>
         </div>
 
         {viewingSnapshot && (

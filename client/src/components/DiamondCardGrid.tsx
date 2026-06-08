@@ -134,89 +134,114 @@ export function DiamondCardGrid({
             item.pricePerDiamond === bestPpd &&
             index === 0
 
+          const hasArt = Boolean(item.imageUrl)
+
           return (
             <article
               key={`${item.itemName}-${item.page}-${index}`}
-              className={`diamond-card animate-card-in rounded-3xl border p-5 ${
+              className={`diamond-card animate-card-in relative overflow-hidden rounded-3xl border ${
+                hasArt ? "aspect-square" : ""
+              } ${
                 isBest
-                  ? "diamond-card--best border-primary/60 shadow-[0_0_48px_-12px_color-mix(in_srgb,#ff7670_55%,transparent)]"
-                  : "border-border/70 bg-card/70"
+                  ? hasArt
+                    ? "border-primary/60 shadow-[0_0_48px_-12px_color-mix(in_srgb,#ff7670_55%,transparent)]"
+                    : "diamond-card--best border-primary/60 shadow-[0_0_48px_-12px_color-mix(in_srgb,#ff7670_55%,transparent)]"
+                  : hasArt
+                    ? "border-border/50"
+                    : "border-border/70 bg-card/70"
               }`}
               style={{ animationDelay: `${Math.min(index, 12) * 45}ms` }}
             >
-              {isBest && (
-                <div className="mb-4 flex items-center gap-2 font-mono text-xs tracking-[0.2em] text-primary uppercase">
-                  <Sparkles className="size-3.5" />
-                  Best deal
-                </div>
-              )}
-
-              {item.imageUrl && (
-                <div className="mb-4 flex justify-center rounded-2xl bg-muted/25 p-4">
+              {hasArt && (
+                <>
                   <img
-                    src={item.imageUrl}
+                    src={item.imageUrl!}
                     alt=""
-                    className="h-20 w-20 object-contain"
+                    aria-hidden
+                    className="absolute inset-0 h-full w-full scale-110 object-cover blur-xl"
                     loading="lazy"
                     decoding="async"
                   />
-                </div>
+                  <div className="absolute inset-0 bg-black/72" />
+                </>
               )}
 
-              <div className="flex items-end justify-between gap-3">
-                <div>
-                  <div className="flex items-center gap-3">
-                    <CurrencyIcon gameId={gameId} size="2xl" />
-                    <span className="font-display text-4xl font-bold tracking-tight text-foreground">
-                      {formatDiamonds(item.diamonds)}
-                    </span>
+              <div className="relative z-10 flex h-full flex-col p-5">
+                {isBest && (
+                  <div className="mb-4 flex items-center gap-2 font-mono text-xs tracking-[0.2em] text-primary uppercase">
+                    <Sparkles className="size-3.5" />
+                    Best deal
                   </div>
-                  <p className="mt-1.5 font-mono text-[10px] tracking-widest text-muted-foreground uppercase">
-                    {currency.quantityLabel}
+                )}
+
+                <div className="flex items-end justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-3">
+                      <CurrencyIcon gameId={gameId} size="2xl" />
+                      <span className="font-display text-4xl font-bold tracking-tight text-foreground">
+                        {formatDiamonds(item.diamonds)}
+                      </span>
+                    </div>
+                    <p className="mt-1.5 font-mono text-[10px] tracking-widest text-muted-foreground uppercase">
+                      {currency.quantityLabel}
+                    </p>
+                  </div>
+                  <Badge
+                    variant="secondary"
+                    className={`gap-1 font-mono ${hasArt ? "border-white/10 bg-black/35 text-foreground" : ""}`}
+                  >
+                    <Layers className="size-3" />
+                    {item.page}
+                  </Badge>
+                </div>
+
+                <div
+                  className={`mt-5 rounded-2xl px-4 py-4 ${
+                    hasArt
+                      ? "border border-white/10 bg-black/35 backdrop-blur-sm"
+                      : "bg-muted/40"
+                  }`}
+                >
+                  <p className="flex items-center gap-1.5 font-mono text-xs tracking-widest text-muted-foreground uppercase">
+                    <CircleDollarSign className="size-3.5 text-primary/70" />
+                    {currency.perUnitLabel}
+                  </p>
+                  <p className="metric-ppd font-display mt-1 text-3xl font-bold text-primary sm:text-4xl">
+                    {formatPpd(item.pricePerDiamond)}
                   </p>
                 </div>
-                <Badge variant="secondary" className="gap-1 font-mono">
-                  <Layers className="size-3" />
-                  {item.page}
-                </Badge>
-              </div>
 
-              <div className="mt-5 rounded-2xl bg-muted/40 px-4 py-4">
-                <p className="flex items-center gap-1.5 font-mono text-xs tracking-widest text-muted-foreground uppercase">
-                  <CircleDollarSign className="size-3.5 text-primary/70" />
-                  {currency.perUnitLabel}
-                </p>
-                <p className="metric-ppd font-display mt-1 text-3xl font-bold text-primary sm:text-4xl">
-                  {formatPpd(item.pricePerDiamond)}
-                </p>
-              </div>
+                <h3 className="mt-4 flex items-start gap-2 line-clamp-2 text-base leading-snug font-medium text-foreground/90">
+                  <Package className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                  <span>{item.itemName}</span>
+                </h3>
 
-              <h3 className="mt-4 flex items-start gap-2 line-clamp-2 text-base leading-snug font-medium text-foreground/90">
-                <Package className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-                <span>{item.itemName}</span>
-              </h3>
-
-              <div className="mt-4 space-y-2 border-t border-border/60 pt-4 text-sm">
-                <div className="flex items-center gap-2">
-                  <Wallet className="size-3.5 text-primary/80" />
-                  <span className="text-muted-foreground">True cost</span>
-                  <span className="ml-auto font-semibold text-foreground">
-                    {formatEuro(item.price)}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2 text-muted-foreground">
-                  <Tag className="size-3.5" />
-                  <span>Listed</span>
-                  <span className="ml-auto">
-                    {formatEuro(item.listedPrice ?? item.price)}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2 text-muted-foreground">
-                  <Percent className="size-3.5" />
-                  <span>Fee</span>
-                  <span className="ml-auto">
-                    {formatEuro(item.serviceFee ?? "0")}
-                  </span>
+                <div
+                  className={`mt-auto space-y-2 border-t pt-4 text-sm ${
+                    hasArt ? "border-white/10" : "border-border/60"
+                  }`}
+                >
+                  <div className="flex items-center gap-2">
+                    <Wallet className="size-3.5 text-primary/80" />
+                    <span className="text-muted-foreground">True cost</span>
+                    <span className="ml-auto font-semibold text-foreground">
+                      {formatEuro(item.price)}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 text-muted-foreground">
+                    <Tag className="size-3.5" />
+                    <span>Listed</span>
+                    <span className="ml-auto">
+                      {formatEuro(item.listedPrice ?? item.price)}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 text-muted-foreground">
+                    <Percent className="size-3.5" />
+                    <span>Fee</span>
+                    <span className="ml-auto">
+                      {formatEuro(item.serviceFee ?? "0")}
+                    </span>
+                  </div>
                 </div>
               </div>
             </article>

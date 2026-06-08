@@ -1,7 +1,12 @@
 const DEFAULT_GAME_ID = "130";
+const PGR_GAME_ID = "525";
 
 function isMobileLegendsGame(gameId) {
-    return gameId === DEFAULT_GAME_ID;
+    return String(gameId) === DEFAULT_GAME_ID;
+}
+
+function isPgrGame(gameId) {
+    return String(gameId) === PGR_GAME_ID;
 }
 
 function normalizeItemName(name) {
@@ -9,11 +14,36 @@ function normalizeItemName(name) {
 }
 
 function getComparisonKey(item, gameId) {
-    if (!gameId || isMobileLegendsGame(gameId)) {
-        const diamonds = Number.parseInt(item.diamonds, 10);
-        if (!Number.isNaN(diamonds)) return String(diamonds);
+    const qty = Number.parseInt(item.diamonds, 10);
+
+    if (gameId && (isMobileLegendsGame(gameId) || isPgrGame(gameId))) {
+        if (!Number.isNaN(qty)) return String(qty);
     }
+
+    if (!Number.isNaN(qty) && (!gameId || isMobileLegendsGame(gameId))) {
+        return String(qty);
+    }
+
     return normalizeItemName(item.itemName);
+}
+
+function parsePpd(value) {
+    const parsed = Number.parseFloat(value);
+    return Number.isNaN(parsed) ? Number.POSITIVE_INFINITY : parsed;
+}
+
+function dedupeByKey(items, gameId) {
+    const map = new Map();
+
+    for (const item of items) {
+        const key = getComparisonKey(item, gameId);
+        const existing = map.get(key);
+        if (!existing || parsePpd(item.pricePerDiamond) < parsePpd(existing.pricePerDiamond)) {
+            map.set(key, item);
+        }
+    }
+
+    return map;
 }
 
 function pctChange(before, after) {
@@ -23,7 +53,7 @@ function pctChange(before, after) {
 
 function buildComparison(snapshot1, snapshot2, gameId) {
     const snapshot1Map = Object.fromEntries(
-        snapshot1.map((item) => [getComparisonKey(item, gameId), item])
+        [...dedupeByKey(snapshot1, gameId).entries()]
     );
 
     return snapshot2
@@ -100,14 +130,146 @@ function buildComparisonSummary(rows) {
     };
 }
 
-function sortByPpd(items) {
-    return [...items].sort((a, b) => {
-        const aPpd = parseFloat(a.pricePerDiamond);
-        const bPpd = parseFloat(b.pricePerDiamond);
-        const aVal = Number.isNaN(aPpd) ? Number.POSITIVE_INFINITY : aPpd;
-        const bVal = Number.isNaN(bPpd) ? Number.POSITIVE_INFINITY : bPpd;
-        return aVal - bVal;
+function buildCrossSellerComparison(sellerSnapshots, gameId) {
+    const prepared = sellerSnapshots.map((entry) => ({
+        ...entry,
+        byKey: dedupeByKey(entry.items, gameId)
+    }));
+
+    const allKeys = new Set();
+    for (const entry of prepared) {
+        for (const key of entry.byKey.keys()) {
+            allKeys.add(key);
+        }
+    }
+
+    const rows = [];
+    const sellerOnlyKeys = Object.fromEntries(
+        sellerSnapshots.map((s) => [s.sellerId, 0])
+    );
+    const winCounts = Object.fromEntries(
+        sellerSnapshots.map((s) => [s.sellerId, 0])
+    );
+
+    for (const matchKey of allKeys) {
+        const bySeller = {};
+        const itemNames = {};
+        let bestSellerId = null;
+        let bestPpd = Number.POSITIVE_INFINITY;
+        let worstSellerId = null;
+        let worstPpd = Number.NEGATIVE_INFINITY;
+        let sellerCount = 0;
+        let quantity = matchKey;
+        let sampleImageUrl = null;
+
+        for (const entry of prepared) {
+            const item = entry.byKey.get(matchKey);
+            if (!item) {
+                bySeller[entry.sellerId] = null;
+                continue;
+            }
+
+            sellerCount += 1;
+            quantity = item.diamonds !== "N/A" ? item.diamonds : matchKey;
+            if (!sampleImageUrl && item.imageUrl) sampleImageUrl = item.imageUrl;
+
+            bySeller[entry.sellerId] = {
+                price: item.price,
+                pricePerUnit: item.pricePerDiamond,
+                listedPrice: item.listedPrice ?? item.price,
+                serviceFee: item.serviceFee ?? "0.00",
+                quantity: item.diamonds,
+                itemName: item.itemName,
+                imageUrl: item.imageUrl ?? null,
+                snapshotId: entry.snapshotId,
+                snapshotLabel: entry.snapshotLabel,
+                page: item.page ?? 0
+            };
+            itemNames[entry.sellerId] = item.itemName;
+
+            const ppd = parsePpd(item.pricePerDiamond);
+            if (ppd < bestPpd) {
+                bestPpd = ppd;
+                bestSellerId = entry.sellerId;
+            }
+            if (ppd > worstPpd) {
+                worstPpd = ppd;
+                worstSellerId = entry.sellerId;
+            }
+        }
+
+        if (sellerCount === 1) {
+            const onlySeller = Object.entries(bySeller).find(([, v]) => v)?.[0];
+            if (onlySeller) sellerOnlyKeys[onlySeller] += 1;
+        }
+
+        if (sellerCount >= 2 && bestSellerId) {
+            winCounts[bestSellerId] += 1;
+        }
+
+        const spreadPct =
+            sellerCount >= 2 &&
+            bestPpd !== Number.POSITIVE_INFINITY &&
+            worstPpd !== Number.NEGATIVE_INFINITY &&
+            bestPpd > 0
+                ? (((worstPpd - bestPpd) / bestPpd) * 100).toFixed(2)
+                : "N/A";
+
+        const savingsVsWorst =
+            sellerCount >= 2 &&
+            bestPpd !== Number.POSITIVE_INFINITY &&
+            worstPpd !== Number.NEGATIVE_INFINITY
+                ? (worstPpd - bestPpd).toFixed(6)
+                : "N/A";
+
+        rows.push({
+            matchKey,
+            quantity,
+            imageUrl: sampleImageUrl,
+            itemNames,
+            bySeller,
+            bestSellerId,
+            worstSellerId,
+            sellerCount,
+            spreadPct,
+            savingsPerUnit: savingsVsWorst
+        });
+    }
+
+    rows.sort((a, b) => {
+        if (a.sellerCount >= 2 && b.sellerCount < 2) return -1;
+        if (b.sellerCount >= 2 && a.sellerCount < 2) return 1;
+        const aQty = Number.parseInt(a.quantity, 10) || 0;
+        const bQty = Number.parseInt(b.quantity, 10) || 0;
+        if (aQty !== bQty) return aQty - bQty;
+        const aSpread = a.spreadPct === "N/A" ? -1 : parseFloat(a.spreadPct);
+        const bSpread = b.spreadPct === "N/A" ? -1 : parseFloat(b.spreadPct);
+        return bSpread - aSpread;
     });
+
+    const multiSellerRows = rows.filter((row) => row.sellerCount >= 2);
+    let spreadSum = 0;
+    let spreadCount = 0;
+    for (const row of multiSellerRows) {
+        if (row.spreadPct === "N/A") continue;
+        spreadSum += parseFloat(row.spreadPct);
+        spreadCount += 1;
+    }
+
+    return {
+        rows,
+        summary: {
+            totalListings: rows.length,
+            matchedAcrossSellers: multiSellerRows.length,
+            sellerOnlyKeys,
+            winCounts,
+            avgSpreadPct: spreadCount > 0 ? spreadSum / spreadCount : null
+        }
+    };
+}
+
+function sortByPpd(items) {
+    return [...items].sort((a, b) => parsePpd(a.pricePerDiamond) - parsePpd(b.pricePerDiamond));
 }
 
 function summarizeItems(items, limit = 12) {
@@ -122,8 +284,11 @@ function summarizeItems(items, limit = 12) {
 }
 
 module.exports = {
+    getComparisonKey,
+    dedupeByKey,
     buildComparison,
     buildComparisonSummary,
+    buildCrossSellerComparison,
     summarizeItems,
     sortByPpd
 };

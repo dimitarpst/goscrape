@@ -1,4 +1,4 @@
-import { Sparkles } from "lucide-react"
+import { Scale, Sparkles } from "lucide-react"
 import { Link } from "react-router-dom"
 import { BrandName } from "@/components/BrandName"
 import { Button } from "@/components/ui/button"
@@ -18,15 +18,24 @@ export function Layout({ children }: { children: React.ReactNode }) {
             </p>
           </Link>
 
-          <Button
-            variant="outline"
-            size="sm"
-            render={<Link to="/chat" />}
-            className="shrink-0"
-          >
-            <Sparkles data-icon="inline-start" />
-            AI Assistant
-          </Button>
+          <div className="flex shrink-0 flex-wrap gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              render={<Link to="/market" />}
+            >
+              <Scale data-icon="inline-start" />
+              Compare sellers
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              render={<Link to="/chat" />}
+            >
+              <Sparkles data-icon="inline-start" />
+              AI Assistant
+            </Button>
+          </div>
         </div>
 
         {children}

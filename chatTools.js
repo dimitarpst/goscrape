@@ -2,8 +2,10 @@ const db = require("./db");
 const {
     buildComparison,
     buildComparisonSummary,
+    buildCrossSellerComparison,
     summarizeItems
 } = require("./comparison");
+const { prepareItemsForCompare } = require("./filters");
 
 const TOOL_DEFINITIONS = [
     {
@@ -111,9 +113,38 @@ const TOOL_DEFINITIONS = [
     {
         type: "function",
         function: {
+            name: "compare_sellers_cross",
+            description:
+                "Compare the same pack sizes across multiple sellers to find the best overall €/unit offer. Matches listings by quantity (diamonds/RC count). Use when the user asks who is cheapest, best seller, or cross-seller comparison.",
+            parameters: {
+                type: "object",
+                properties: {
+                    gameId: {
+                        type: "string",
+                        description: "Game ID (130 = Mobile Legends, 525 = PGR). Default 130."
+                    },
+                    sellerIds: {
+                        type: "array",
+                        items: { type: "string" },
+                        description:
+                            "Optional seller IDs to include. Defaults to all sellers with snapshots for this game."
+                    },
+                    topMatches: {
+                        type: "number",
+                        description:
+                            "How many matched listings to return, sorted by biggest spread (default 10, max 20)"
+                    }
+                },
+                additionalProperties: false
+            }
+        }
+    },
+    {
+        type: "function",
+        function: {
             name: "navigate_user",
             description:
-                "Open a page in the app for the user. Use when they want to see something in the UI. Paths: / (home), /seller/{sellerId}?gameId=130, /seller/{sellerId}/compare?gameId=130&then={id}&now={id}, /seller/{sellerId}?gameId=130&snapshot={id}.",
+                "Open a page in the app for the user. Use when they want to see something in the UI. Paths: / (home), /market?gameId=130, /seller/{sellerId}?gameId=130, /seller/{sellerId}/compare?gameId=130&then={id}&now={id}, /seller/{sellerId}?gameId=130&snapshot={id}.",
             parameters: {
                 type: "object",
                 properties: {
@@ -202,6 +233,107 @@ async function findBestDeals(sellerId, gameId, limit = 10) {
     };
 }
 
+async function compareSellersCross(gameId = "130", sellerIds, topMatches = 10) {
+    const latestSummaries = await db.listLatestSnapshotsForGame(
+        gameId,
+        sellerIds?.length ? sellerIds : undefined
+    );
+
+    if (latestSummaries.length < 2) {
+        return {
+            message:
+                "Need snapshots from at least two sellers for this game. Scrape and save first.",
+            gameId,
+            sellers: latestSummaries,
+            marketPath: `/market?gameId=${gameId}`
+        };
+    }
+
+    const sellerSnapshots = [];
+
+    for (const entry of latestSummaries) {
+        const snapshot = await db.getSnapshot(entry.snapshotId);
+        if (!snapshot) continue;
+
+        sellerSnapshots.push({
+            sellerId: entry.sellerId,
+            sellerName: entry.sellerName,
+            snapshotId: snapshot.id,
+            snapshotLabel: snapshot.label,
+            createdAt: snapshot.createdAt,
+            items: prepareItemsForCompare(snapshot.items, gameId)
+        });
+    }
+
+    const { rows, summary } = buildCrossSellerComparison(sellerSnapshots, gameId);
+    const cap = Math.min(Math.max(topMatches || 10, 1), 20);
+
+    const matchedRows = rows.filter((row) => row.sellerCount >= 2);
+    const topBySpread = [...matchedRows]
+        .sort((a, b) => {
+            const aSpread = a.spreadPct === "N/A" ? -1 : parseFloat(a.spreadPct);
+            const bSpread = b.spreadPct === "N/A" ? -1 : parseFloat(b.spreadPct);
+            return bSpread - aSpread;
+        })
+        .slice(0, cap)
+        .map((row) => {
+            const best = row.bySeller[row.bestSellerId];
+            const worst = row.bySeller[row.worstSellerId];
+            const bestName =
+                sellerSnapshots.find((s) => s.sellerId === row.bestSellerId)
+                    ?.sellerName ?? row.bestSellerId;
+            const worstName =
+                sellerSnapshots.find((s) => s.sellerId === row.worstSellerId)
+                    ?.sellerName ?? row.worstSellerId;
+
+            return {
+                quantity: row.quantity,
+                spreadPct: row.spreadPct,
+                savingsPerUnit: row.savingsPerUnit,
+                bestSeller: bestName,
+                bestPricePerUnit: best?.pricePerUnit,
+                worstSeller: worstName,
+                worstPricePerUnit: worst?.pricePerUnit
+            };
+        });
+
+    const winLeader = Object.entries(summary.winCounts).sort(
+        (a, b) => b[1] - a[1]
+    )[0];
+
+    return {
+        gameId,
+        gameName: sellerSnapshots[0]
+            ? (await db.getSnapshot(sellerSnapshots[0].snapshotId))?.gameName
+            : null,
+        sellers: sellerSnapshots.map((entry) => ({
+            sellerId: entry.sellerId,
+            sellerName: entry.sellerName,
+            snapshotId: entry.snapshotId,
+            snapshotLabel: entry.snapshotLabel,
+            itemCount: entry.items.length
+        })),
+        summary: {
+            matchedAcrossSellers: summary.matchedAcrossSellers,
+            avgSpreadPct: summary.avgSpreadPct,
+            winCounts: summary.winCounts,
+            cheapestOverall:
+                winLeader && winLeader[1] > 0
+                    ? {
+                          sellerId: winLeader[0],
+                          sellerName:
+                              sellerSnapshots.find(
+                                  (s) => s.sellerId === winLeader[0]
+                              )?.sellerName ?? winLeader[0],
+                          wins: winLeader[1]
+                      }
+                    : null
+        },
+        topMatches: topBySpread,
+        marketPath: `/market?gameId=${gameId}`
+    };
+}
+
 async function compareSnapshots(thenId, nowId, topChanges = 15) {
     const [thenSnapshot, nowSnapshot] = await Promise.all([
         db.getSnapshot(thenId),
@@ -274,6 +406,13 @@ function createToolRunner(actionCollector) {
 
             case "find_best_deals":
                 return findBestDeals(args.sellerId, args.gameId, args.limit);
+
+            case "compare_sellers_cross":
+                return compareSellersCross(
+                    args.gameId ?? "130",
+                    args.sellerIds,
+                    args.topMatches
+                );
 
             case "navigate_user": {
                 const path = args.path.startsWith("/") ? args.path : `/${args.path}`;

@@ -1,4 +1,9 @@
-import type { DiamondItem, Seller } from "@/types"
+import type {
+  CrossSellerResponse,
+  DiamondItem,
+  LatestSnapshotMeta,
+  Seller,
+} from "@/types"
 
 export interface SnapshotSummary {
   id: number
@@ -81,4 +86,44 @@ export async function deleteSnapshot(snapshotId: number) {
     method: "DELETE",
   })
   if (!response.ok) await parseError(response)
+}
+
+export async function fetchLatestSnapshots(gameId: string, sellerIds?: string[]) {
+  const params = new URLSearchParams({ gameId })
+  if (sellerIds?.length) params.set("sellers", sellerIds.join(","))
+
+  const response = await fetch(`/api/sellers/latest-snapshots?${params}`)
+  if (!response.ok) await parseError(response)
+  return response.json() as Promise<LatestSnapshotMeta[]>
+}
+
+export interface CrossCompareOptions {
+  gameId: string
+  sellerIds?: string[]
+  snapshotMap?: Record<string, number>
+  applyMlFilters?: boolean
+  maxDiamonds?: number
+}
+
+export async function fetchCrossCompare(options: CrossCompareOptions) {
+  const params = new URLSearchParams({ gameId: options.gameId })
+  if (options.sellerIds?.length) params.set("sellers", options.sellerIds.join(","))
+  if (options.snapshotMap && Object.keys(options.snapshotMap).length > 0) {
+    params.set(
+      "snapshotMap",
+      Object.entries(options.snapshotMap)
+        .map(([sellerId, snapshotId]) => `${sellerId}:${snapshotId}`)
+        .join(","),
+    )
+  }
+  if (options.applyMlFilters === false) params.set("applyMlFilters", "false")
+  if (options.maxDiamonds) params.set("maxDiamonds", String(options.maxDiamonds))
+
+  const response = await fetch(`/api/compare/cross?${params}`)
+  if (!response.ok) await parseError(response)
+  return response.json() as Promise<CrossSellerResponse>
+}
+
+export async function fetchSnapshotsForPicker(sellerId: string, gameId: string) {
+  return fetchSnapshots(sellerId, gameId)
 }
