@@ -3,9 +3,11 @@ const {
     buildComparison,
     buildComparisonSummary,
     buildCrossSellerComparison,
+    flattenCrossSellerListings,
     summarizeItems
 } = require("./comparison");
 const { prepareItemsForCompare } = require("./filters");
+const { comparePurchaseOptions } = require("./purchaseCalc");
 
 const TOOL_DEFINITIONS = [
     {
@@ -142,9 +144,55 @@ const TOOL_DEFINITIONS = [
     {
         type: "function",
         function: {
+            name: "compare_purchase_options",
+            description:
+                "Compare buying strategies using real listing prices — e.g. one 600 RC pack vs buying 119 + 71 + 28 RC separately. Returns total cost, €/unit, per-seller breakdown, and a recommendation. Use for 'should I buy X or Y+Z', bundle vs split, or which pack combo is cheapest.",
+            parameters: {
+                type: "object",
+                properties: {
+                    gameId: {
+                        type: "string",
+                        description: "Game ID (130 = ML, 525 = PGR). Uses page context if omitted."
+                    },
+                    sellerIds: {
+                        type: "array",
+                        items: { type: "string" },
+                        description:
+                            "Sellers to price against. Uses selected sellers from /market or current seller page if omitted."
+                    },
+                    strategies: {
+                        type: "array",
+                        description:
+                            "Each strategy is a way to buy. packs = RC/diamond counts to purchase (summed for total cost).",
+                        items: {
+                            type: "object",
+                            properties: {
+                                label: {
+                                    type: "string",
+                                    description: "Human label, e.g. '600 RC single pack'"
+                                },
+                                packs: {
+                                    type: "array",
+                                    items: { type: "number" },
+                                    description: "Pack sizes to buy, e.g. [600] or [119, 71, 28]"
+                                }
+                            },
+                            required: ["packs"],
+                            additionalProperties: false
+                        }
+                    }
+                },
+                required: ["strategies"],
+                additionalProperties: false
+            }
+        }
+    },
+    {
+        type: "function",
+        function: {
             name: "navigate_user",
             description:
-                "Open a page in the app for the user. Use when they want to see something in the UI. Paths: / (home), /market?gameId=130, /seller/{sellerId}?gameId=130, /seller/{sellerId}/compare?gameId=130&then={id}&now={id}, /seller/{sellerId}?gameId=130&snapshot={id}.",
+                "Open a page in the app AFTER you have already answered with data. Always include a full written answer in the same response — never navigate alone. Paths: / (home), /market?gameId=130&sellers=id1,id2, /seller/{sellerId}?gameId=130, /seller/{sellerId}/compare?gameId=130&then={id}&now={id}, /seller/{sellerId}?gameId=130&snapshot={id}.",
             parameters: {
                 type: "object",
                 properties: {
@@ -297,6 +345,17 @@ async function compareSellersCross(gameId = "130", sellerIds, topMatches = 10) {
             };
         });
 
+    const topDealsByPpd = flattenCrossSellerListings(rows, sellerSnapshots)
+        .slice(0, cap)
+        .map((deal) => ({
+            seller: deal.sellerName,
+            quantity: deal.quantity,
+            pricePerUnit: deal.pricePerUnit,
+            totalPrice: deal.price,
+            exclusive: deal.exclusive,
+            listingUrl: deal.listingUrl
+        }));
+
     const winLeader = Object.entries(summary.winCounts).sort(
         (a, b) => b[1] - a[1]
     )[0];
@@ -315,8 +374,10 @@ async function compareSellersCross(gameId = "130", sellerIds, topMatches = 10) {
         })),
         summary: {
             matchedAcrossSellers: summary.matchedAcrossSellers,
+            totalOffers: summary.totalOffers,
             avgSpreadPct: summary.avgSpreadPct,
             winCounts: summary.winCounts,
+            bestOverall: summary.bestOverall,
             cheapestOverall:
                 winLeader && winLeader[1] > 0
                     ? {
@@ -330,7 +391,63 @@ async function compareSellersCross(gameId = "130", sellerIds, topMatches = 10) {
                     : null
         },
         topMatches: topBySpread,
+        topDealsByPpd,
         marketPath: `/market?gameId=${gameId}`
+    };
+}
+
+async function loadSellerSnapshotsForGame(gameId, sellerIds) {
+    const latestSummaries = await db.listLatestSnapshotsForGame(
+        gameId,
+        sellerIds?.length ? sellerIds : undefined
+    );
+
+    const sellerSnapshots = [];
+
+    for (const entry of latestSummaries) {
+        const snapshot = await db.getSnapshot(entry.snapshotId);
+        if (!snapshot) continue;
+
+        sellerSnapshots.push({
+            sellerId: entry.sellerId,
+            sellerName: entry.sellerName,
+            snapshotId: snapshot.id,
+            snapshotLabel: snapshot.label,
+            createdAt: snapshot.createdAt,
+            items: prepareItemsForCompare(snapshot.items, gameId)
+        });
+    }
+
+    return sellerSnapshots;
+}
+
+async function runComparePurchaseOptions(gameId, sellerIds, strategies) {
+    if (!strategies?.length) {
+        return { error: "At least one strategy with pack sizes is required." };
+    }
+
+    const sellerSnapshots = await loadSellerSnapshotsForGame(gameId, sellerIds);
+
+    if (sellerSnapshots.length === 0) {
+        return {
+            error: "No snapshots found for the selected sellers and game.",
+            gameId,
+            marketPath: `/market?gameId=${gameId}`
+        };
+    }
+
+    const result = comparePurchaseOptions(sellerSnapshots, gameId, strategies);
+    const sellerQuery =
+        sellerSnapshots.length > 0
+            ? `&sellers=${sellerSnapshots.map((entry) => entry.sellerId).join(",")}`
+            : "";
+
+    return {
+        ...result,
+        gameName: sellerSnapshots[0]
+            ? (await db.getSnapshot(sellerSnapshots[0].snapshotId))?.gameName
+            : null,
+        marketPath: `/market?gameId=${gameId}${sellerQuery}`
     };
 }
 
@@ -367,8 +484,21 @@ async function compareSnapshots(thenId, nowId, topChanges = 15) {
     };
 }
 
-function createToolRunner(actionCollector) {
+function resolveContextSellerIds(args, ctx) {
+    if (args.sellerIds?.length) return args.sellerIds;
+    if (ctx.selectedSellerIds?.length) return ctx.selectedSellerIds;
+    if (ctx.sellerId) return [ctx.sellerId];
+    return undefined;
+}
+
+function resolveContextGameId(args, ctx) {
+    return args.gameId ?? ctx.gameId ?? "130";
+}
+
+function createToolRunner(actionCollector, pageContext = {}) {
     return async function runTool(name, args) {
+        const ctx = pageContext ?? {};
+
         switch (name) {
             case "get_app_overview":
                 return getAppOverview();
@@ -409,9 +539,16 @@ function createToolRunner(actionCollector) {
 
             case "compare_sellers_cross":
                 return compareSellersCross(
-                    args.gameId ?? "130",
-                    args.sellerIds,
+                    resolveContextGameId(args, ctx),
+                    resolveContextSellerIds(args, ctx),
                     args.topMatches
+                );
+
+            case "compare_purchase_options":
+                return runComparePurchaseOptions(
+                    resolveContextGameId(args, ctx),
+                    resolveContextSellerIds(args, ctx),
+                    args.strategies
                 );
 
             case "navigate_user": {
@@ -436,5 +573,8 @@ function createToolRunner(actionCollector) {
 
 module.exports = {
     TOOL_DEFINITIONS,
-    createToolRunner
+    createToolRunner,
+    runComparePurchaseOptions,
+    resolveContextSellerIds,
+    resolveContextGameId
 };

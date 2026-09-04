@@ -26,6 +26,7 @@ import {
 } from "@/components/ui/select"
 import { useScraper } from "@/hooks/useScraper"
 import { useSellers } from "@/hooks/useSellers"
+import { useRegisterPageContext } from "@/context/ChatContext"
 import {
   deleteSnapshot,
   fetchSnapshots,
@@ -223,6 +224,19 @@ export function SellerPage() {
   const activeGameName =
     selectedGame ??
     (isMobileLegends ? DEFAULT_GAME_NAME : "Select game")
+
+  useRegisterPageContext(
+    useMemo(
+      () => ({
+        page: "seller" as const,
+        sellerId,
+        sellerName: seller?.name,
+        gameId,
+        gameName: activeGameName,
+      }),
+      [activeGameName, gameId, seller?.name, sellerId],
+    ),
+  )
 
   useEffect(() => {
     if (!isComplete || dataRef.current.length === 0 || scrapeRunId === 0) return

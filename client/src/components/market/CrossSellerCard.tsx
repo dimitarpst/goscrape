@@ -1,6 +1,7 @@
 import { CircleDollarSign, Crown, ExternalLink, Wallet } from "lucide-react"
 import { Link } from "react-router-dom"
 import { CurrencyIcon } from "@/components/CurrencyIcon"
+import { OpenListingButton } from "@/components/OpenListingButton"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { getGameCurrencyLabels } from "@/lib/gameConfig"
@@ -67,7 +68,7 @@ export function CrossSellerCard({ row, sellers, gameId }: CrossSellerCardProps) 
             </Badge>
           ) : (
             <Badge variant="secondary" className="shrink-0">
-              1 seller only
+              Exclusive pack
             </Badge>
           )}
         </div>
@@ -75,7 +76,7 @@ export function CrossSellerCard({ row, sellers, gameId }: CrossSellerCardProps) 
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
           {sellers.map((seller) => {
             const listing = row.bySeller[seller.sellerId]
-            const isBest = row.bestSellerId === seller.sellerId && row.sellerCount >= 2
+            const isBest = row.bestSellerId === seller.sellerId
             const isWorst =
               row.worstSellerId === seller.sellerId &&
               row.sellerCount >= 2 &&
@@ -135,19 +136,26 @@ export function CrossSellerCard({ row, sellers, gameId }: CrossSellerCardProps) 
                   </div>
                 </div>
 
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  className="mt-3 w-full"
-                  render={
-                    <Link
-                      to={`/seller/${seller.sellerId}?gameId=${gameId}&snapshot=${listing.snapshotId}`}
-                    />
-                  }
-                >
-                  <ExternalLink data-icon="inline-start" />
-                  View listing
-                </Button>
+                <div className="mt-3 flex flex-col gap-2">
+                  <OpenListingButton
+                    url={listing.listingUrl}
+                    size="xs"
+                    className="w-full"
+                  />
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    className="w-full"
+                    render={
+                      <Link
+                        to={`/seller/${seller.sellerId}?gameId=${gameId}&snapshot=${listing.snapshotId}`}
+                      />
+                    }
+                  >
+                    <ExternalLink data-icon="inline-start" />
+                    View in app
+                  </Button>
+                </div>
               </div>
             )
           })}

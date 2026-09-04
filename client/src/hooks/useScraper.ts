@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
+import { scrapeSellerPage } from "@/lib/scrape"
 import { fetchSellerMeta } from "@/lib/sellers"
 import type { DiamondItem, ScrapeStatus } from "@/types"
-
-const API_URL = "/scrapePage"
 
 export function useScraper(
   sellerId: string,
@@ -47,27 +46,15 @@ export function useScraper(
       const controller = new AbortController()
       abortRef.current = controller
 
-      const response = await fetch(
-        `${API_URL}?sellerId=${sellerId}&gameId=${gameId}&page=${page}`,
-        { signal: controller.signal },
+      const payload = await scrapeSellerPage(
+        sellerId,
+        gameId,
+        page,
+        controller.signal,
       )
 
-      if (!response.ok) {
-        throw new Error(`Failed to scrape page ${page}`)
-      }
-
-      const payload = (await response.json()) as {
-        page: number
-        totalPages: number
-        items: Omit<DiamondItem, "page">[]
-      }
-
       setTotalPages(payload.totalPages)
-
-      return payload.items.map((item) => ({
-        ...item,
-        page: payload.page,
-      }))
+      return payload.items
     },
     [sellerId, gameId],
   )

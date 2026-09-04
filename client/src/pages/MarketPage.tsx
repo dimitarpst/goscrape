@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   ArrowDownAZ,
   ArrowDownUp,
@@ -14,10 +14,14 @@ import {
   TrendingUp,
   Trophy,
   Wallet,
+  Zap,
 } from "lucide-react"
 import { Link, useSearchParams } from "react-router-dom"
+import { toast } from "sonner"
 import { CurrencyIcon } from "@/components/CurrencyIcon"
+import { ScrapeOverlay } from "@/components/ScrapeOverlay"
 import { CrossSellerCard } from "@/components/market/CrossSellerCard"
+import { BestDealsPanel } from "@/components/market/BestDealsPanel"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
@@ -27,7 +31,9 @@ import {
   SelectItem,
   SelectTrigger,
 } from "@/components/ui/select"
+import { useBatchScraper } from "@/hooks/useBatchScraper"
 import { useSellers } from "@/hooks/useSellers"
+import { useRegisterPageContext } from "@/context/ChatContext"
 import {
   fetchCrossCompare,
   fetchLatestSnapshots,
@@ -35,7 +41,9 @@ import {
   type SnapshotSummary,
 } from "@/lib/api"
 import { formatSnapshotLong } from "@/lib/datetime"
+import { formatDiamonds, formatPpd } from "@/lib/format"
 import { PGR_GAME_ID, PGR_GAME_NAME, resolveGameName } from "@/lib/gameConfig"
+import { flattenCrossSellerDeals } from "@/lib/marketDeals"
 import { getSortOptions, sortCrossSellerRows, type SortKey } from "@/lib/sort"
 import { DEFAULT_GAME_ID, DEFAULT_GAME_NAME, type CrossSellerResponse } from "@/types"
 import type { LucideIcon } from "lucide-react"
@@ -66,11 +74,50 @@ export function MarketPage() {
   const [data, setData] = useState<CrossSellerResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [filter, setFilter] = useState<MarketFilter>("matched")
+  const [filter, setFilter] = useState<MarketFilter>("all")
   const [sortKey, setSortKey] = useState<SortKey>("ppd-asc")
 
   const gameName = resolveGameName(gameId, data?.gameName)
   const sortOptions = getSortOptions(gameId)
+  const batchScrape = useBatchScraper(gameId, gameName)
+  const batchSavedRef = useRef(0)
+  const showScrapeOverlay = batchScrape.isRunning || batchScrape.isPaused
+
+  const selectedSellerNames = useMemo(
+    () =>
+      selectedSellerIds.map(
+        (id) =>
+          allSellers.find((seller) => seller.sellerId === id)?.name ?? id,
+      ),
+    [allSellers, selectedSellerIds],
+  )
+
+  useRegisterPageContext(
+    useMemo(
+      () => ({
+        page: "market" as const,
+        gameId,
+        gameName,
+        selectedSellerIds,
+        selectedSellerNames,
+      }),
+      [gameId, gameName, selectedSellerIds, selectedSellerNames],
+    ),
+  )
+
+  useEffect(() => {
+    const params = new URLSearchParams(searchParams)
+    const current = params.get("sellers")
+    const next =
+      selectedSellerIds.length >= 2 ? selectedSellerIds.join(",") : null
+
+    if ((next ?? "") === (current ?? "")) return
+
+    if (next) params.set("sellers", next)
+    else params.delete("sellers")
+
+    setSearchParams(params, { replace: true })
+  }, [searchParams, selectedSellerIds, setSearchParams])
 
   const setGameId = (nextGameId: string) => {
     const params = new URLSearchParams(searchParams)
@@ -124,7 +171,18 @@ export function MarketPage() {
         if (cancelled) return
 
         const availableIds = latest.map((entry) => entry.sellerId)
+        const urlSellers =
+          searchParams
+            .get("sellers")
+            ?.split(",")
+            .map((id) => id.trim())
+            .filter(Boolean) ?? []
+        const validUrlSellers = urlSellers.filter((id) =>
+          availableIds.includes(id),
+        )
+
         setSelectedSellerIds((prev) => {
+          if (validUrlSellers.length >= 2) return validUrlSellers
           const kept = prev.filter((id) => availableIds.includes(id))
           return kept.length >= 2 ? kept : availableIds
         })
@@ -146,7 +204,7 @@ export function MarketPage() {
     return () => {
       cancelled = true
     }
-  }, [gameId, allSellers, sellersLoading])
+  }, [gameId, allSellers, sellersLoading, searchParams])
 
   useEffect(() => {
     if (selectedSellerIds.length < 2) {
@@ -157,6 +215,39 @@ export function MarketPage() {
     void loadMarket(selectedSellerIds)
   }, [selectedSellerIds, snapshotOverrides, loadMarket])
 
+  useEffect(() => {
+    if (!batchScrape.isComplete || batchScrape.runId === 0) return
+    if (batchSavedRef.current === batchScrape.runId) return
+
+    batchSavedRef.current = batchScrape.runId
+    setSnapshotOverrides({})
+    void loadMarket(selectedSellerIds)
+    toast.success("All sellers scraped", {
+      description: `Fresh ${gameName} snapshots saved for today.`,
+    })
+  }, [
+    batchScrape.isComplete,
+    batchScrape.runId,
+    gameName,
+    loadMarket,
+    selectedSellerIds,
+  ])
+
+  const scrapeTargets = useMemo(
+    () =>
+      selectedSellerIds.map((sellerId) => ({
+        sellerId,
+        sellerName:
+          allSellers.find((seller) => seller.sellerId === sellerId)?.name ??
+          sellerId,
+      })),
+    [allSellers, selectedSellerIds],
+  )
+
+  const handleScrapeAll = () => {
+    void batchScrape.start(scrapeTargets)
+  }
+
   const toggleSeller = (sellerId: string) => {
     setSelectedSellerIds((prev) => {
       if (prev.includes(sellerId)) {
@@ -166,6 +257,11 @@ export function MarketPage() {
       return [...prev, sellerId]
     })
   }
+
+  const allDeals = useMemo(
+    () => (data ? flattenCrossSellerDeals(data) : []),
+    [data],
+  )
 
   const filteredRows = useMemo(() => {
     if (!data) return []
@@ -201,6 +297,24 @@ export function MarketPage() {
 
   return (
     <div className="space-y-8">
+      <ScrapeOverlay
+        open={showScrapeOverlay}
+        status={batchScrape.status}
+        sellerName={batchScrape.currentSellerName}
+        currentPage={batchScrape.currentPage}
+        totalPages={batchScrape.currentSellerTotalPages}
+        itemCount={batchScrape.itemCount}
+        progress={batchScrape.progress}
+        batchLabel={
+          batchScrape.sellerCount > 0
+            ? `Seller ${batchScrape.currentSellerIndex + 1} of ${batchScrape.sellerCount}`
+            : undefined
+        }
+        onPause={batchScrape.pause}
+        onResume={batchScrape.resume}
+        onStop={batchScrape.stop}
+      />
+
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <Button
@@ -230,6 +344,7 @@ export function MarketPage() {
             variant={gameId === DEFAULT_GAME_ID ? "default" : "outline"}
             size="sm"
             onClick={() => setGameId(DEFAULT_GAME_ID)}
+            disabled={showScrapeOverlay}
           >
             Mobile Legends
           </Button>
@@ -237,6 +352,7 @@ export function MarketPage() {
             variant={gameId === PGR_GAME_ID ? "default" : "outline"}
             size="sm"
             onClick={() => setGameId(PGR_GAME_ID)}
+            disabled={showScrapeOverlay}
           >
             PGR
           </Button>
@@ -244,10 +360,21 @@ export function MarketPage() {
             variant="outline"
             size="sm"
             onClick={() => void loadMarket(selectedSellerIds)}
-            disabled={loading}
+            disabled={loading || showScrapeOverlay}
           >
             <RefreshCw className={loading ? "animate-spin" : ""} data-icon="inline-start" />
             Refresh
+          </Button>
+          <Button
+            size="sm"
+            onClick={handleScrapeAll}
+            disabled={
+              showScrapeOverlay || selectedSellerIds.length === 0
+            }
+            className="shadow-[0_0_24px_-8px_color-mix(in_srgb,#ff7670_70%,transparent)]"
+          >
+            <Zap data-icon="inline-start" />
+            Scrape all selected
           </Button>
         </div>
       </div>
@@ -269,6 +396,7 @@ export function MarketPage() {
                   variant={active ? "default" : "outline"}
                   size="sm"
                   onClick={() => toggleSeller(seller.sellerId)}
+                  disabled={showScrapeOverlay}
                 >
                   <Store data-icon="inline-start" />
                   {seller.name}
@@ -369,10 +497,46 @@ export function MarketPage() {
       ) : (
         <>
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <Card className="rounded-2xl border-emerald-500/25 bg-emerald-500/5">
+              <CardContent className="p-5">
+                <p className="font-mono text-[10px] tracking-widest text-muted-foreground uppercase">
+                  Best €/diamond
+                </p>
+                {data.summary.bestOverall ? (
+                  <>
+                    <p className="font-display mt-2 text-2xl font-bold leading-tight text-emerald-400">
+                      {data.summary.bestOverall.sellerName}
+                    </p>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      {formatDiamonds(data.summary.bestOverall.quantity)} at{" "}
+                      {formatPpd(data.summary.bestOverall.pricePerUnit)}/unit
+                      {data.summary.bestOverall.exclusive
+                        ? " · exclusive pack"
+                        : ""}
+                    </p>
+                  </>
+                ) : (
+                  <p className="mt-2 text-muted-foreground">No listings yet</p>
+                )}
+              </CardContent>
+            </Card>
             <Card className="rounded-2xl border-border/70 bg-card/60">
               <CardContent className="p-5">
                 <p className="font-mono text-[10px] tracking-widest text-muted-foreground uppercase">
-                  Matched listings
+                  All offers
+                </p>
+                <p className="font-display mt-2 text-4xl font-bold">
+                  {data.summary.totalOffers ?? allDeals.length}
+                </p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Every pack size from selected sellers
+                </p>
+              </CardContent>
+            </Card>
+            <Card className="rounded-2xl border-border/70 bg-card/60">
+              <CardContent className="p-5">
+                <p className="font-mono text-[10px] tracking-widest text-muted-foreground uppercase">
+                  Head-to-head
                 </p>
                 <p className="font-display mt-2 text-4xl font-bold">
                   {data.summary.matchedAcrossSellers}
@@ -442,13 +606,15 @@ export function MarketPage() {
             </Card>
           </div>
 
+          <BestDealsPanel deals={allDeals} gameId={gameId} />
+
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex flex-wrap gap-2">
               {(
                 [
-                  ["matched", "Matched only"],
+                  ["all", "All packs"],
+                  ["matched", "Head-to-head"],
                   ["big-spread", "Big spreads (3%+)"],
-                  ["all", "All listings"],
                 ] as const
               ).map(([key, label]) => (
                 <Button

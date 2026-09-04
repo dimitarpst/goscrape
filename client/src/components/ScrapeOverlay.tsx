@@ -24,6 +24,7 @@ interface ScrapeOverlayProps {
   onPause: () => void
   onResume: () => void
   onStop: () => void
+  batchLabel?: string
 }
 
 export function ScrapeOverlay({
@@ -37,6 +38,7 @@ export function ScrapeOverlay({
   onPause,
   onResume,
   onStop,
+  batchLabel,
 }: ScrapeOverlayProps) {
   const [messageIndex, setMessageIndex] = useState(0)
   const isPaused = status === "paused"
@@ -53,8 +55,9 @@ export function ScrapeOverlay({
 
   if (!open) return null
 
-  const pageNote =
-    currentPage > 1
+  const pageNote = batchLabel
+    ? `${batchLabel} · Page ${Math.min(currentPage, totalPages)} of ${totalPages} — ${itemCount} items captured`
+    : currentPage > 1
       ? `Page ${Math.min(currentPage, totalPages)} of ${totalPages} — ${itemCount} items captured`
       : `Scanning page 1 of ${totalPages}`
 
@@ -89,9 +92,9 @@ export function ScrapeOverlay({
         </p>
         <p className="mt-3 font-mono text-sm text-foreground/80">{pageNote}</p>
 
-        <div className="mx-auto mt-8 h-1.5 max-w-sm overflow-hidden rounded-full bg-muted/60">
+        <div className="mx-auto mt-8 flex h-1.5 w-full max-w-sm overflow-hidden rounded-full bg-muted/60">
           <div
-            className="scrape-progress-bar h-full rounded-full bg-primary transition-[width] duration-500 ease-out"
+            className="h-full rounded-full bg-primary transition-[width] duration-500 ease-out"
             style={{ width: `${Math.min(progress, 100)}%` }}
           />
         </div>

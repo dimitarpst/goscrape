@@ -9,6 +9,7 @@ const db = require("./db");
 const { handleChat } = require("./chat");
 const { buildCrossSellerComparison } = require("./comparison");
 const { prepareItemsForCompare, ML_DEFAULT_MAX_DIAMONDS } = require("./filters");
+const { createListingUrlEnricher } = require("./listingUrls");
 
 const app = express();
 const PORT = 3000;
@@ -338,6 +339,29 @@ function normalizeKaleozImage(url) {
     return url.replace(/!thumb$/i, "").split("?")[0];
 }
 
+function normalizeListingUrl(href) {
+    if (!href) return null;
+    const trimmed = href.trim();
+    if (!trimmed) return null;
+
+    if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+        return trimmed.split("?")[0];
+    }
+
+    return `${KALEOZ_BASE}${trimmed.startsWith("/") ? trimmed : `/${trimmed}`}`.split(
+        "?"
+    )[0];
+}
+
+function extractListingUrl(item) {
+    const linkNode =
+        item.querySelector("a.itn") ??
+        item.querySelector('a[href*="/buy/"]') ??
+        item.querySelector("a[href]");
+
+    return normalizeListingUrl(linkNode?.getAttribute("href"));
+}
+
 function extractData(html, gameId = DEFAULT_GAME_ID) {
     const { document } = new JSDOM(html).window;
     const productList = document.querySelector("#product_list");
@@ -386,6 +410,7 @@ function extractData(html, gameId = DEFAULT_GAME_ID) {
                     items.push({
                         itemName: cleanedTitle,
                         imageUrl: normalizeKaleozImage(imageNode?.getAttribute("data-original")),
+                        listingUrl: extractListingUrl(item),
                         listedPrice: listedPrice.toFixed(2),
                         serviceFee: serviceFee.toFixed(2),
                         price,
@@ -400,6 +425,21 @@ function extractData(html, gameId = DEFAULT_GAME_ID) {
     }
 
     return items;
+}
+
+const listingUrlEnricher = createListingUrlEnricher({
+    loadSellerContext,
+    fetchFilteredStorePage,
+    extractData
+});
+
+async function getEnrichedSnapshot(snapshotId) {
+    const snapshot = await db.getSnapshot(snapshotId);
+    if (!snapshot) return null;
+
+    return listingUrlEnricher.enrichSnapshot(snapshot, {
+        patchDb: db.updateSnapshotItems
+    });
 }
 
 app.get("/api/sellers", async (req, res) => {
@@ -488,7 +528,7 @@ app.delete("/api/snapshots/:snapshotId", async (req, res) => {
 
 app.get("/api/snapshots/:snapshotId", async (req, res) => {
     try {
-        const snapshot = await db.getSnapshot(Number(req.params.snapshotId));
+        const snapshot = await getEnrichedSnapshot(Number(req.params.snapshotId));
 
         if (!snapshot) {
             return res.status(404).json({ error: "Snapshot not found" });
@@ -556,10 +596,12 @@ app.get("/api/compare/cross", async (req, res) => {
                 rows: [],
                 summary: {
                     totalListings: 0,
+                    totalOffers: 0,
                     matchedAcrossSellers: 0,
                     sellerOnlyKeys: {},
                     winCounts: {},
-                    avgSpreadPct: null
+                    avgSpreadPct: null,
+                    bestOverall: null
                 }
             });
         }
@@ -572,7 +614,7 @@ app.get("/api/compare/cross", async (req, res) => {
 
         for (const entry of selected) {
             const snapshotId = snapshotMap[entry.sellerId] ?? entry.snapshotId;
-            const snapshot = await db.getSnapshot(snapshotId);
+            const snapshot = await getEnrichedSnapshot(snapshotId);
             if (!snapshot) continue;
 
             sellerSnapshots.push({
@@ -613,6 +655,47 @@ app.get("/api/compare/cross", async (req, res) => {
         });
     } catch (error) {
         console.error("Cross compare error:", error.message);
+        res.status(500).json({ error: error.message });
+    }
+});
+
+app.get("/api/chat/sessions", async (req, res) => {
+    try {
+        res.json(await db.listChatSessions());
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+app.post("/api/chat/sessions", async (req, res) => {
+    try {
+        const title =
+            typeof req.body.title === "string" && req.body.title.trim()
+                ? req.body.title.trim()
+                : "New chat";
+        res.json(await db.createChatSession(title));
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+app.get("/api/chat/sessions/:sessionId", async (req, res) => {
+    try {
+        const payload = await db.getChatSession(req.params.sessionId);
+        if (!payload) {
+            return res.status(404).json({ error: "Chat session not found" });
+        }
+        res.json(payload);
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+app.delete("/api/chat/sessions/:sessionId", async (req, res) => {
+    try {
+        await db.deleteChatSession(req.params.sessionId);
+        res.json({ ok: true });
+    } catch (error) {
         res.status(500).json({ error: error.message });
     }
 });
@@ -693,4 +776,12 @@ async function startServer() {
     }
 }
 
-startServer();
+if (require.main === module) {
+    startServer();
+}
+
+module.exports = {
+    app,
+    getEnrichedSnapshot,
+    listingUrlEnricher
+};

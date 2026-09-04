@@ -1,0 +1,441 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Kaleoz Diamonds Data</title>
+    <link
+      href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css"
+      rel="stylesheet" />
+    <link
+      rel="stylesheet"
+      href="https://cdn.datatables.net/1.11.5/css/jquery.dataTables.min.css" />
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <style>
+      .modal-dialog.modal-xl {
+        max-width: 95vw;
+        width: 95vw;
+        height: 95vh;
+        margin: auto;
+      }
+      .modal-content {
+        height: 100%;
+      }
+      .modal-body {
+        overflow-y: auto;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container mt-5">
+      <h1 class="mb-4">Kaleoz Diamonds Data</h1>
+
+      <div class="mb-3">
+        <button id="startScrape" class="btn btn-success">Start Scraping</button>
+        <button id="pauseResumeScrape" class="btn btn-warning" disabled>
+          Pause
+        </button>
+        <button id="stopScrape" class="btn btn-danger" disabled>Stop</button>
+      </div>
+
+      <div id="loading" class="text-center" style="display: none">
+        <div class="spinner-border text-primary" role="status">
+          <span class="visually-hidden">Loading...</span>
+        </div>
+        <p id="progressText" class="mt-2">Scraping data...</p>
+      </div>
+
+      <table class="table table-bordered table-striped" id="dataTable">
+        <thead class="thead-dark">
+          <tr>
+            <th>Item Name</th>
+            <th>Price (€)</th>
+            <th>Diamonds</th>
+            <th>Price per Diamond</th>
+            <th>Page</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+
+      <div class="mt-3">
+        <button id="saveData" class="btn btn-primary">Save Current Data</button>
+      </div>
+
+      <div class="mt-3">
+        <button id="openComparisonModal" class="btn btn-secondary">
+          Compare Saved Snapshots
+        </button>
+      </div>
+    </div>
+
+    <div
+      class="modal fade"
+      id="comparisonModal"
+      tabindex="-1"
+      aria-labelledby="comparisonModalLabel"
+      aria-hidden="true">
+      <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+          <div class="modal-header bg-secondary text-white">
+            <h5 class="modal-title" id="comparisonModalLabel">
+              Snapshot Comparison
+            </h5>
+            <button
+              type="button"
+              class="btn-close btn-close-white"
+              data-bs-dismiss="modal"
+              aria-label="Close"></button>
+          </div>
+          <div class="modal-body">
+            <div class="row mb-3">
+              <div class="col-md-6">
+                <label for="snapshot1Select" class="form-label"
+                  >Snapshot 1</label
+                >
+                <select id="snapshot1Select" class="form-select"></select>
+              </div>
+              <div class="col-md-6">
+                <label for="snapshot2Select" class="form-label"
+                  >Snapshot 2</label
+                >
+                <select id="snapshot2Select" class="form-select"></select>
+              </div>
+            </div>
+            <button id="modalCompareBtn" class="btn btn-secondary mb-3">
+              Compare
+            </button>
+            <div id="modalComparisonResult"></div>
+          </div>
+          <div class="modal-footer">
+            <button
+              type="button"
+              class="btn btn-secondary"
+              data-bs-dismiss="modal">
+              Close
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script src="https://cdn.datatables.net/1.11.5/js/jquery.dataTables.min.js"></script>
+    <script>
+      var currentPage = 1;
+      const totalPages = 27;
+      var isPaused = false;
+      var isStopped = false;
+      var allData = [];
+      var currentRequest = null;
+      function getFormattedTimestamp() {
+        var now = new Date();
+        var dd = String(now.getDate()).padStart(2, "0");
+        var mm = String(now.getMonth() + 1).padStart(2, "0");
+        var yyyy = now.getFullYear();
+        var hh = String(now.getHours()).padStart(2, "0");
+        var min = String(now.getMinutes()).padStart(2, "0");
+        return dd + "-" + mm + "-" + yyyy + " : " + hh + "-" + min;
+      }
+
+      function getChangeClass(change) {
+        if (change === "N/A") return "";
+        var num = parseFloat(change);
+        if (num > 0) return "text-success";
+        if (num < 0) return "text-danger";
+        return "text-muted";
+      }
+
+      $(document).ready(function () {
+        let table = $("#dataTable").DataTable({
+          searching: false,
+          info: false,
+        });
+
+        function scrapeNext() {
+          if (isStopped) {
+            if (currentRequest) {
+              currentRequest.abort();
+              currentRequest = null;
+            }
+            $("#progressText").text("Scraping stopped and data cleared.");
+            $("#loading").hide();
+            return;
+          }
+          if (currentPage > totalPages) {
+            $("#progressText").text("Scraping complete!");
+            $("#loading").hide();
+            $("#saveData").prop("disabled", false);
+            $("#startScrape").prop("disabled", false);
+            $("#pauseResumeScrape").prop("disabled", true);
+            $("#stopScrape").prop("disabled", true);
+            return;
+          }
+          if (isPaused) {
+            $("#progressText").text(
+              "Scraping paused at page " + currentPage + "...",
+            );
+            return;
+          }
+          $("#loading").show();
+          $("#progressText").text(
+            "Scraping page " + currentPage + " of " + totalPages + "...",
+          );
+
+          currentRequest = $.ajax({
+            url: "http://localhost:3000/scrapePage",
+            data: { page: currentPage },
+            success: function (response) {
+              currentRequest = null;
+              appendData(response.page, response.items);
+              currentPage++;
+              if (!isPaused && !isStopped) {
+                scrapeNext();
+              }
+            },
+            error: function (err) {
+              currentRequest = null;
+              console.error("Error fetching page " + currentPage, err);
+              currentPage++;
+              if (!isPaused && !isStopped) {
+                scrapeNext();
+              }
+            },
+          });
+        }
+
+        function appendData(page, items) {
+          items.forEach(function (item) {
+            table.row
+              .add([
+                item.itemName,
+                item.price,
+                item.diamonds,
+                item.pricePerDiamond,
+                page,
+              ])
+              .draw(false);
+            allData.push({
+              itemName: item.itemName,
+              price: item.price,
+              diamonds: item.diamonds,
+              pricePerDiamond: item.pricePerDiamond,
+              page: page,
+            });
+          });
+        }
+
+        $("#startScrape").click(function () {
+          currentPage = 1;
+          allData = [];
+          isPaused = false;
+          isStopped = false;
+          if (currentRequest) {
+            currentRequest.abort();
+            currentRequest = null;
+          }
+          table.clear().draw();
+          $("#startScrape").prop("disabled", true);
+          $("#pauseResumeScrape").prop("disabled", false).text("Pause");
+          $("#stopScrape").prop("disabled", false);
+          $("#saveData").prop("disabled", true);
+          $("#loading").show();
+          $("#progressText").text("Starting scraping...");
+          scrapeNext();
+        });
+
+        $("#pauseResumeScrape").click(function () {
+          if (isPaused) {
+            isPaused = false;
+            $(this).text("Pause");
+            $("#progressText").text("Resuming scraping...");
+            scrapeNext();
+          } else {
+            isPaused = true;
+            $(this).text("Resume");
+            $("#progressText").text(
+              "Scraping paused at page " + currentPage + "...",
+            );
+          }
+        });
+
+        $("#stopScrape").click(function () {
+          isStopped = true;
+          isPaused = false;
+          if (currentRequest) {
+            currentRequest.abort();
+            currentRequest = null;
+          }
+          table.clear().draw();
+          allData = [];
+          currentPage = 1;
+          $("#pauseResumeScrape").prop("disabled", true).text("Pause");
+          $("#stopScrape").prop("disabled", true);
+          $("#startScrape").prop("disabled", false);
+          $("#progressText").text("Scraping stopped and data cleared.");
+          $("#loading").hide();
+        });
+
+        $("#saveData").click(function () {
+          var timestamp = getFormattedTimestamp();
+          localStorage.setItem("data_" + timestamp, JSON.stringify(allData));
+          alert("Data saved for " + timestamp);
+          refreshModalSnapshots();
+        });
+
+        function refreshModalSnapshots() {
+          $("#snapshot1Select, #snapshot2Select").empty();
+          for (var i = 0; i < localStorage.length; i++) {
+            var key = localStorage.key(i);
+            if (key.indexOf("data_") === 0) {
+              var displayTimestamp = key.replace("data_", "");
+              $("#snapshot1Select, #snapshot2Select").append(
+                '<option value="' + key + '">' + displayTimestamp + "</option>",
+              );
+            }
+          }
+          if (currentPage > totalPages) {
+            $("#snapshot2Select").append(
+              '<option value="current">Current Data</option>',
+            );
+          }
+        }
+
+        $("#openComparisonModal").click(function () {
+          refreshModalSnapshots();
+          var comparisonModal = new bootstrap.Modal(
+            document.getElementById("comparisonModal"),
+          );
+          comparisonModal.show();
+        });
+
+        $("#modalCompareBtn").click(function () {
+          var snapshot1Key = $("#snapshot1Select").val();
+          var snapshot2Key = $("#snapshot2Select").val();
+          if (!snapshot1Key || !snapshot2Key) {
+            alert("Please select two snapshots to compare.");
+            return;
+          }
+          var snapshot1Data =
+            snapshot1Key === "current"
+              ? allData
+              : JSON.parse(localStorage.getItem(snapshot1Key));
+          var snapshot2Data =
+            snapshot2Key === "current"
+              ? allData
+              : JSON.parse(localStorage.getItem(snapshot2Key));
+
+          var snapshot1Map = {};
+          snapshot1Data.forEach(function (item) {
+            snapshot1Map[item.itemName] = item;
+          });
+
+          var comparison = [];
+          snapshot2Data.forEach(function (item2) {
+            var item1 = snapshot1Map[item2.itemName];
+            if (item1) {
+              var price1 =
+                item1.price !== "N/A" ? parseFloat(item1.price) : "N/A";
+              var price2 =
+                item2.price !== "N/A" ? parseFloat(item2.price) : "N/A";
+              var priceDiff = "N/A";
+              if (price1 !== "N/A" && price2 !== "N/A" && price1 != 0) {
+                priceDiff = (((price2 - price1) / price1) * 100).toFixed(2);
+              }
+
+              var diam1 =
+                item1.diamonds !== "N/A" ? parseFloat(item1.diamonds) : "N/A";
+              var diam2 =
+                item2.diamonds !== "N/A" ? parseFloat(item2.diamonds) : "N/A";
+              var diamDiff = "N/A";
+              if (diam1 !== "N/A" && diam2 !== "N/A" && diam1 != 0) {
+                diamDiff = (((diam2 - diam1) / diam1) * 100).toFixed(2);
+              }
+
+              var ppd1 =
+                item1.pricePerDiamond !== "N/A"
+                  ? parseFloat(item1.pricePerDiamond)
+                  : "N/A";
+              var ppd2 =
+                item2.pricePerDiamond !== "N/A"
+                  ? parseFloat(item2.pricePerDiamond)
+                  : "N/A";
+              var ppdDiff = "N/A";
+              if (ppd1 !== "N/A" && ppd2 !== "N/A" && ppd1 != 0) {
+                ppdDiff = (((ppd2 - ppd1) / ppd1) * 100).toFixed(2);
+              }
+
+              comparison.push({
+                itemName: item2.itemName,
+                snapshot1Price: price1 !== "N/A" ? price1.toFixed(2) : price1,
+                snapshot2Price: price2 !== "N/A" ? price2.toFixed(2) : price2,
+                priceChange: priceDiff,
+                snapshot1Diamonds: diam1 !== "N/A" ? diam1.toFixed(0) : diam1,
+                snapshot2Diamonds: diam2 !== "N/A" ? diam2.toFixed(0) : diam2,
+                diamondsChange: diamDiff,
+                snapshot1PPD: ppd1 !== "N/A" ? ppd1.toFixed(6) : ppd1,
+                snapshot2PPD: ppd2 !== "N/A" ? ppd2.toFixed(6) : ppd2,
+                ppdChange: ppdDiff,
+              });
+            }
+          });
+
+          var html =
+            '<table id="comparisonTable" class="table table-bordered table-striped">';
+          html += "<thead>";
+          html += '<tr class="table-dark">';
+          html += '<th rowspan="2">Item Name</th>';
+          html += '<th colspan="2">Price (€)</th>';
+          html += '<th rowspan="2">Price Change (%)</th>';
+          html += '<th colspan="2">Diamonds</th>';
+          html += '<th rowspan="2">Diamonds Change (%)</th>';
+          html += '<th colspan="2">Price per Diamond</th>';
+          html += '<th rowspan="2">PPD Change (%)</th>';
+          html += "</tr>";
+          html += '<tr class="table-secondary">';
+          html += "<th>Snapshot 1</th><th>Snapshot 2</th>";
+          html += "<th>Snapshot 1</th><th>Snapshot 2</th>";
+          html += "<th>Snapshot 1</th><th>Snapshot 2</th>";
+          html += "</tr>";
+          html += "</thead><tbody>";
+
+          comparison.forEach(function (row) {
+            html += "<tr>";
+            html += "<td>" + row.itemName + "</td>";
+            html += "<td>" + row.snapshot1Price + "</td>";
+            html += "<td>" + row.snapshot2Price + "</td>";
+            html +=
+              '<td class="' +
+              getChangeClass(row.priceChange) +
+              '">' +
+              row.priceChange +
+              "%</td>";
+            html += "<td>" + row.snapshot1Diamonds + "</td>";
+            html += "<td>" + row.snapshot2Diamonds + "</td>";
+            html +=
+              '<td class="' +
+              getChangeClass(row.diamondsChange) +
+              '">' +
+              row.diamondsChange +
+              "%</td>";
+            html += "<td>" + row.snapshot1PPD + "</td>";
+            html += "<td>" + row.snapshot2PPD + "</td>";
+            html +=
+              '<td class="' +
+              getChangeClass(row.ppdChange) +
+              '">' +
+              row.ppdChange +
+              "%</td>";
+            html += "</tr>";
+          });
+          html += "</tbody></table>";
+
+          $("#modalComparisonResult").html(html);
+          $("#comparisonTable").DataTable({
+            searching: false,
+            info: false,
+          });
+        });
+      });
+    </script>
+  </body>
+</html>

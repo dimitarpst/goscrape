@@ -181,6 +181,7 @@ function buildCrossSellerComparison(sellerSnapshots, gameId) {
                 quantity: item.diamonds,
                 itemName: item.itemName,
                 imageUrl: item.imageUrl ?? null,
+                listingUrl: item.listingUrl ?? null,
                 snapshotId: entry.snapshotId,
                 snapshotLabel: entry.snapshotLabel,
                 page: item.page ?? 0
@@ -256,16 +257,56 @@ function buildCrossSellerComparison(sellerSnapshots, gameId) {
         spreadCount += 1;
     }
 
+    const allDeals = flattenCrossSellerListings(rows, sellerSnapshots);
+    const bestOverall = allDeals[0] ?? null;
+
     return {
         rows,
         summary: {
             totalListings: rows.length,
+            totalOffers: allDeals.length,
             matchedAcrossSellers: multiSellerRows.length,
             sellerOnlyKeys,
             winCounts,
-            avgSpreadPct: spreadCount > 0 ? spreadSum / spreadCount : null
+            avgSpreadPct: spreadCount > 0 ? spreadSum / spreadCount : null,
+            bestOverall
         }
     };
+}
+
+function flattenCrossSellerListings(rows, sellerSnapshots = []) {
+    const sellerNames = Object.fromEntries(
+        sellerSnapshots.map((entry) => [
+            entry.sellerId,
+            entry.sellerName ?? entry.name ?? entry.sellerId
+        ])
+    );
+    const listings = [];
+
+    for (const row of rows) {
+        for (const [sellerId, listing] of Object.entries(row.bySeller)) {
+            if (!listing) continue;
+
+            listings.push({
+                sellerId,
+                sellerName: sellerNames[sellerId] ?? sellerId,
+                quantity: row.quantity,
+                matchKey: row.matchKey,
+                sellerCount: row.sellerCount,
+                exclusive: row.sellerCount === 1,
+                price: listing.price,
+                pricePerUnit: listing.pricePerUnit,
+                itemName: listing.itemName,
+                listingUrl: listing.listingUrl ?? null,
+                imageUrl: listing.imageUrl ?? row.imageUrl ?? null,
+                snapshotId: listing.snapshotId
+            });
+        }
+    }
+
+    return listings.sort(
+        (a, b) => parsePpd(a.pricePerUnit) - parsePpd(b.pricePerUnit)
+    );
 }
 
 function sortByPpd(items) {
@@ -289,6 +330,7 @@ module.exports = {
     buildComparison,
     buildComparisonSummary,
     buildCrossSellerComparison,
+    flattenCrossSellerListings,
     summarizeItems,
     sortByPpd
 };

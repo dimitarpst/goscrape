@@ -25,6 +25,7 @@ export const ML_EXPANDED_MAX_DIAMONDS = 5000
 export interface DiamondItem {
   itemName: string
   imageUrl?: string | null
+  listingUrl?: string | null
   listedPrice: string
   serviceFee: string
   price: string
@@ -56,6 +57,7 @@ export interface CrossSellerListing {
   quantity: string
   itemName: string
   imageUrl: string | null
+  listingUrl: string | null
   snapshotId: number
   snapshotLabel: string
   page: number
@@ -83,12 +85,29 @@ export interface CrossSellerSellerMeta {
   itemCount: number
 }
 
+export interface CrossSellerBestDeal {
+  sellerId: string
+  sellerName: string
+  quantity: string
+  matchKey: string
+  sellerCount: number
+  exclusive: boolean
+  price: string
+  pricePerUnit: string
+  itemName: string
+  listingUrl: string | null
+  imageUrl: string | null
+  snapshotId: number
+}
+
 export interface CrossSellerSummary {
   totalListings: number
+  totalOffers: number
   matchedAcrossSellers: number
   sellerOnlyKeys: Record<string, number>
   winCounts: Record<string, number>
   avgSpreadPct: number | null
+  bestOverall: CrossSellerBestDeal | null
 }
 
 export interface CrossSellerResponse {

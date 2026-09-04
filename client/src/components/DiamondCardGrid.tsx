@@ -14,6 +14,7 @@ import {
 } from "lucide-react"
 import type { LucideIcon } from "lucide-react"
 import { CurrencyIcon } from "@/components/CurrencyIcon"
+import { OpenListingButton } from "@/components/OpenListingButton"
 import { Badge } from "@/components/ui/badge"
 import {
   Select,
@@ -242,6 +243,11 @@ export function DiamondCardGrid({
                       {formatEuro(item.serviceFee ?? "0")}
                     </span>
                   </div>
+                  <OpenListingButton
+                    url={item.listingUrl}
+                    size="xs"
+                    className="mt-3 w-full"
+                  />
                 </div>
               </div>
             </article>

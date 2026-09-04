@@ -39,6 +39,7 @@ function normalizeItems(items) {
     return items.map((item) => ({
         itemName: item.itemName,
         imageUrl: item.imageUrl ?? null,
+        listingUrl: item.listingUrl ?? null,
         listedPrice: item.listedPrice ?? item.price,
         serviceFee: item.serviceFee ?? "0.00",
         price: String(item.price),
@@ -283,6 +284,16 @@ async function deleteSnapshot(snapshotId) {
     if (error) throw error;
 }
 
+async function updateSnapshotItems(snapshotId, items) {
+    const normalized = normalizeItems(items);
+    const { error } = await getClient()
+        .from("snapshots")
+        .update({ items_json: normalized })
+        .eq("id", snapshotId);
+
+    if (error) throw error;
+}
+
 async function saveSnapshot(sellerId, items, gameId = DEFAULT_GAME_ID, gameName = null) {
     const now = new Date();
     const dd = String(now.getDate()).padStart(2, "0");
@@ -426,6 +437,124 @@ async function backfillSnapshotGames() {
     return true;
 }
 
+function mapChatSession(row) {
+    return {
+        id: row.id,
+        title: row.title,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at
+    };
+}
+
+function mapChatMessage(row) {
+    return {
+        id: String(row.id),
+        clientId: row.client_id ?? undefined,
+        role: row.role,
+        content: row.content,
+        actions: row.actions ?? undefined,
+        createdAt: row.created_at
+    };
+}
+
+async function listChatSessions(limit = 40) {
+    const { data, error } = await getClient()
+        .from("chat_sessions")
+        .select("id, title, created_at, updated_at")
+        .order("updated_at", { ascending: false })
+        .limit(limit);
+
+    if (error) throw error;
+    return (data ?? []).map(mapChatSession);
+}
+
+async function getChatSession(sessionId) {
+    const { data: session, error: sessionError } = await getClient()
+        .from("chat_sessions")
+        .select("id, title, created_at, updated_at")
+        .eq("id", sessionId)
+        .maybeSingle();
+
+    if (sessionError) throw sessionError;
+    if (!session) return null;
+
+    const { data: messages, error: messagesError } = await getClient()
+        .from("chat_messages")
+        .select("id, client_id, role, content, actions, created_at")
+        .eq("session_id", sessionId)
+        .order("created_at", { ascending: true });
+
+    if (messagesError) throw messagesError;
+
+    return {
+        session: mapChatSession(session),
+        messages: (messages ?? []).map(mapChatMessage)
+    };
+}
+
+async function createChatSession(title = "New chat") {
+    const { data, error } = await getClient()
+        .from("chat_sessions")
+        .insert({ title })
+        .select("id, title, created_at, updated_at")
+        .single();
+
+    if (error) throw error;
+    return mapChatSession(data);
+}
+
+async function updateChatSessionTitle(sessionId, title) {
+    const { data, error } = await getClient()
+        .from("chat_sessions")
+        .update({ title, updated_at: new Date().toISOString() })
+        .eq("id", sessionId)
+        .select("id, title, created_at, updated_at")
+        .single();
+
+    if (error) throw error;
+    return mapChatSession(data);
+}
+
+async function touchChatSession(sessionId) {
+    const { error } = await getClient()
+        .from("chat_sessions")
+        .update({ updated_at: new Date().toISOString() })
+        .eq("id", sessionId);
+
+    if (error) throw error;
+}
+
+async function appendChatMessages(sessionId, messages) {
+    if (!messages?.length) return [];
+
+    const rows = messages.map((message) => ({
+        session_id: sessionId,
+        client_id: message.clientId ?? null,
+        role: message.role,
+        content: message.content,
+        actions: message.actions ?? null
+    }));
+
+    const { data, error } = await getClient()
+        .from("chat_messages")
+        .insert(rows)
+        .select("id, client_id, role, content, actions, created_at");
+
+    if (error) throw error;
+
+    await touchChatSession(sessionId);
+    return (data ?? []).map(mapChatMessage);
+}
+
+async function deleteChatSession(sessionId) {
+    const { error } = await getClient()
+        .from("chat_sessions")
+        .delete()
+        .eq("id", sessionId);
+
+    if (error) throw error;
+}
+
 module.exports = {
     initDb,
     listSellers,
@@ -436,11 +565,18 @@ module.exports = {
     getLatestSnapshotSummary,
     listLatestSnapshotsForGame,
     getSnapshot,
+    updateSnapshotItems,
     deleteSnapshot,
     saveSnapshot,
     importSnapshots,
     parseImportPayload,
     backfillSnapshotGames,
+    listChatSessions,
+    getChatSession,
+    createChatSession,
+    updateChatSessionTitle,
+    appendChatMessages,
+    deleteChatSession,
     DEFAULT_SELLER_ID,
     DEFAULT_GAME_ID
 };

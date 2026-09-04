@@ -228,10 +228,6 @@
   animation: gem-pulse 2.4s ease-in-out infinite;
 }
 
-.scrape-progress-bar {
-  box-shadow: 0 0 16px color-mix(in srgb, #ff7670 50%, transparent);
-}
-
 .diamond-card {
   backdrop-filter: blur(8px);
   transition:
