@@ -1,7 +1,10 @@
 import { BrandName } from "@/components/BrandName"
 import { ChatInterface } from "@/components/chat/ChatInterface"
+import { useAccess } from "@/context/AccessContext"
 
 export function ChatPage() {
+  const { canManage } = useAccess()
+  if (!canManage) return <p>AI chat is available to administrators. <a className="underline" href="/admin">Sign in</a></p>
   return (
     <div className="space-y-6">
       <div>

@@ -2,6 +2,7 @@ import { BrowserRouter, Route, Routes } from "react-router-dom"
 import { ChatWidgetGate } from "@/components/chat/ChatWidgetGate"
 import { Layout } from "@/components/Layout"
 import { ChatProvider } from "@/context/ChatContext"
+import { AccessProvider } from "@/context/AccessContext"
 import { ChatPage } from "@/pages/ChatPage"
 import { ComparePage } from "@/pages/ComparePage"
 import { HomePage } from "@/pages/HomePage"
@@ -11,6 +12,7 @@ import { SellerPage } from "@/pages/SellerPage"
 function App() {
   return (
     <BrowserRouter>
+      <AccessProvider>
       <ChatProvider>
         <Layout>
           <Routes>
@@ -23,6 +25,7 @@ function App() {
         </Layout>
         <ChatWidgetGate />
       </ChatProvider>
+      </AccessProvider>
     </BrowserRouter>
   )
 }

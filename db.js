@@ -1,6 +1,7 @@
 require("dotenv").config();
 
 const { createClient } = require("@supabase/supabase-js");
+const { withCheckoutPrice } = require("./checkoutPricing");
 
 const DEFAULT_SELLER_ID = "2382356";
 const DEFAULT_GAME_ID = "130";
@@ -36,11 +37,11 @@ function getClient() {
 }
 
 function normalizeItems(items) {
-    return items.map((item) => ({
+    return items.map((item) => withCheckoutPrice({
         itemName: item.itemName,
         imageUrl: item.imageUrl ?? null,
         listingUrl: item.listingUrl ?? null,
-        listedPrice: item.listedPrice ?? item.price,
+        listedPrice: item.listedPrice ?? null,
         serviceFee: item.serviceFee ?? "0.00",
         price: String(item.price),
         diamonds: item.diamonds != null ? String(item.diamonds) : "N/A",

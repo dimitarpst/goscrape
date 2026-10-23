@@ -21,6 +21,7 @@ import {
   type PageContext,
 } from "@/lib/chat"
 import { isSameAppDestination } from "@/lib/navigation"
+import { useAccess } from "@/context/AccessContext"
 
 const ACTIVE_SESSION_KEY = "goscrape_active_session_id"
 
@@ -78,6 +79,7 @@ export function useRegisterPageContext(extras: Partial<PageContext>) {
 }
 
 export function ChatProvider({ children }: { children: ReactNode }) {
+  const { canManage } = useAccess()
   const location = useLocation()
   const navigate = useNavigate()
   const params = useParams()
@@ -121,6 +123,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   )
 
   const refreshSessions = useCallback(async () => {
+    if (!canManage) { setSessionsLoading(false); return }
     setSessionsLoading(true)
     try {
       setSessions(await fetchChatSessions())
@@ -129,7 +132,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     } finally {
       setSessionsLoading(false)
     }
-  }, [])
+  }, [canManage])
 
   const loadSession = useCallback(async (nextSessionId: string) => {
     setIsLoading(true)
@@ -168,9 +171,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   }, [refreshSessions])
 
   useEffect(() => {
-    if (!sessionId) return
+    if (!canManage || !sessionId) return
     void loadSession(sessionId)
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps -- load stored session once on mount
+  }, [canManage]) // eslint-disable-line react-hooks/exhaustive-deps -- load stored session after admin access is known
 
   const executeAction = useCallback(
     (action: ChatAction) => {

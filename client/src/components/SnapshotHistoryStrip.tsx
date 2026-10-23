@@ -1,5 +1,6 @@
 import { CalendarClock, Clock, History, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { useAccess } from "@/context/AccessContext"
 import type { SnapshotSummary } from "@/lib/api"
 import {
   formatRelativeSnapshot,
@@ -24,6 +25,7 @@ export function SnapshotHistoryStrip({
   onSelect,
   onDelete,
 }: SnapshotHistoryStripProps) {
+  const { canManage } = useAccess()
   const sorted = [...snapshots].sort(
     (a, b) =>
       snapshotSortTime(b.createdAt, b.label) -
@@ -99,7 +101,7 @@ export function SnapshotHistoryStrip({
                   variant="destructive"
                   size="sm"
                   className="absolute bottom-3 right-3 gap-1.5"
-                  disabled={Boolean(loadingId) || Boolean(deletingId)}
+                  disabled={!canManage || Boolean(loadingId) || Boolean(deletingId)}
                   onClick={() => onDelete(id)}
                 >
                   <Trash2 className="size-3.5" />

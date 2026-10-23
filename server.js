@@ -1,25 +1,26 @@
 // node server.js
 
 const express = require("express");
-const cors = require("cors");
 const axios = require("axios");
 const path = require("path");
 const { JSDOM } = require("jsdom");
+const { calculateCheckoutPrice } = require("./checkoutPricing");
 const db = require("./db");
 const { handleChat } = require("./chat");
 const { buildCrossSellerComparison } = require("./comparison");
 const { prepareItemsForCompare, ML_DEFAULT_MAX_DIAMONDS } = require("./filters");
 const { createListingUrlEnricher } = require("./listingUrls");
+const { configureHosting } = require("./hosting");
 
 const app = express();
-const PORT = 3000;
+const PORT = Number(process.env.PORT || 3000);
 const KALEOZ_BASE = "https://www.kaleoz.com";
 const DEFAULT_GAME_ID = "130";
 const PGR_GAME_ID = "525";
 const USER_AGENT =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/58.0.3029.110 Safari/537.3";
 
-app.use(cors());
+configureHosting(app);
 app.use(express.json({ limit: "25mb" }));
 
 const clientDist = path.join(__dirname, "client", "dist");
@@ -383,11 +384,9 @@ function extractData(html, gameId = DEFAULT_GAME_ID) {
                 const listedPrice = parseFloat(price);
                 if (Number.isNaN(listedPrice)) return;
 
-                const feePercent = 0.044;
-                const feeFixed = 0.22;
-                const serviceFee = (listedPrice * feePercent) + feeFixed;
-                const calculatedPrice = listedPrice + serviceFee;
-                price = calculatedPrice.toFixed(2);
+                const pricing = calculateCheckoutPrice(listedPrice);
+                if (!pricing) return;
+                price = pricing.price;
 
                 if (diamonds !== "N/A" && diamonds !== "0") {
                     pricePerDiamond = (parseFloat(price) / parseFloat(diamonds)).toFixed(6);
@@ -411,8 +410,8 @@ function extractData(html, gameId = DEFAULT_GAME_ID) {
                         itemName: cleanedTitle,
                         imageUrl: normalizeKaleozImage(imageNode?.getAttribute("data-original")),
                         listingUrl: extractListingUrl(item),
-                        listedPrice: listedPrice.toFixed(2),
-                        serviceFee: serviceFee.toFixed(2),
+                        listedPrice: pricing.listedPrice,
+                        serviceFee: pricing.serviceFee,
                         price,
                         diamonds,
                         pricePerDiamond
@@ -433,9 +432,10 @@ const listingUrlEnricher = createListingUrlEnricher({
     extractData
 });
 
-async function getEnrichedSnapshot(snapshotId) {
+async function getEnrichedSnapshot(snapshotId, { enrich = true } = {}) {
     const snapshot = await db.getSnapshot(snapshotId);
     if (!snapshot) return null;
+    if (!enrich) return snapshot;
 
     return listingUrlEnricher.enrichSnapshot(snapshot, {
         patchDb: db.updateSnapshotItems
@@ -528,7 +528,9 @@ app.delete("/api/snapshots/:snapshotId", async (req, res) => {
 
 app.get("/api/snapshots/:snapshotId", async (req, res) => {
     try {
-        const snapshot = await getEnrichedSnapshot(Number(req.params.snapshotId));
+        const snapshot = await getEnrichedSnapshot(Number(req.params.snapshotId), {
+            enrich: res.locals.isAdmin
+        });
 
         if (!snapshot) {
             return res.status(404).json({ error: "Snapshot not found" });
@@ -614,7 +616,7 @@ app.get("/api/compare/cross", async (req, res) => {
 
         for (const entry of selected) {
             const snapshotId = snapshotMap[entry.sellerId] ?? entry.snapshotId;
-            const snapshot = await getEnrichedSnapshot(snapshotId);
+            const snapshot = await getEnrichedSnapshot(snapshotId, { enrich: res.locals.isAdmin });
             if (!snapshot) continue;
 
             sellerSnapshots.push({
@@ -754,7 +756,7 @@ async function startServer() {
 
         registerClientRoutes();
 
-        const server = app.listen(PORT, () => {
+        const server = app.listen(PORT, "0.0.0.0", () => {
             console.log(`🚀 Server running at http://localhost:${PORT}`);
             console.log(
                 `☁️ Supabase ready — ${sellerCount} seller(s), ${snapshots.length} Elitedias snapshot(s)`

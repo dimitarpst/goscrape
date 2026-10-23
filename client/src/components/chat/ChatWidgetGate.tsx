@@ -1,10 +1,12 @@
 import { useLocation } from "react-router-dom"
 import { ChatWidget } from "@/components/chat/ChatWidget"
+import { useAccess } from "@/context/AccessContext"
 
 export function ChatWidgetGate() {
   const location = useLocation()
+  const { canManage } = useAccess()
 
-  if (location.pathname === "/chat") {
+  if (!canManage || location.pathname === "/chat") {
     return null
   }
 

@@ -8,8 +8,10 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useSellers } from "@/hooks/useSellers"
 import { Scale } from "lucide-react"
 import { Link, useNavigate } from "react-router-dom"
+import { useAccess } from "@/context/AccessContext"
 
 export function HomePage() {
+  const { canManage } = useAccess()
   const navigate = useNavigate()
   const { sellers, loading, error, addSeller, refreshSellers } = useSellers()
 
@@ -61,14 +63,14 @@ export function HomePage() {
         </Card>
       )}
 
-      <Card className="rounded-3xl border-border/80 bg-card/60 backdrop-blur">
+      {canManage && <Card className="rounded-3xl border-border/80 bg-card/60 backdrop-blur">
         <CardHeader>
           <CardTitle className="font-display text-xl">Add seller</CardTitle>
         </CardHeader>
         <CardContent>
           <AddSellerForm onAdd={handleAddSeller} />
         </CardContent>
-      </Card>
+      </Card>}
 
       <div className="space-y-4">
         <div className="flex items-center justify-between">

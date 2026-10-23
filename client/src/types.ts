@@ -26,7 +26,7 @@ export interface DiamondItem {
   itemName: string
   imageUrl?: string | null
   listingUrl?: string | null
-  listedPrice: string
+  listedPrice: string | null
   serviceFee: string
   price: string
   diamonds: string
@@ -52,7 +52,7 @@ export type ScrapeStatus = "idle" | "running" | "paused" | "complete" | "stopped
 export interface CrossSellerListing {
   price: string
   pricePerUnit: string
-  listedPrice: string
+  listedPrice: string | null
   serviceFee: string
   quantity: string
   itemName: string

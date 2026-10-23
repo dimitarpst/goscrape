@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: goscrape
+    runtime: node
+    plan: free
+    region: frankfurt
+    branch: main
+    buildCommand: npm ci --include=dev && npm ci --prefix client --include=dev && npm test && npm run build
+    startCommand: npm start
+    healthCheckPath: /healthz
+    domains:
+      - scrape.govrse.app
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: 24.19.0
+      - key: PUBLIC_ORIGIN
+        value: https://scrape.govrse.app
+      - key: ADMIN_USER
+        value: admin
+      - key: ADMIN_PASSWORD
+        generateValue: true
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_KEY
+        sync: false

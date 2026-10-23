@@ -47,6 +47,7 @@ import { flattenCrossSellerDeals } from "@/lib/marketDeals"
 import { getSortOptions, sortCrossSellerRows, type SortKey } from "@/lib/sort"
 import { DEFAULT_GAME_ID, DEFAULT_GAME_NAME, type CrossSellerResponse } from "@/types"
 import type { LucideIcon } from "lucide-react"
+import { useAccess } from "@/context/AccessContext"
 
 const SORT_ICONS: Partial<Record<SortKey, LucideIcon>> = {
   "ppd-asc": TrendingDown,
@@ -60,6 +61,7 @@ const SORT_ICONS: Partial<Record<SortKey, LucideIcon>> = {
 type MarketFilter = "matched" | "all" | "big-spread"
 
 export function MarketPage() {
+  const { canManage } = useAccess()
   const [searchParams, setSearchParams] = useSearchParams()
   const gameId = searchParams.get("gameId") ?? DEFAULT_GAME_ID
   const { sellers: allSellers, loading: sellersLoading } = useSellers()
@@ -369,7 +371,7 @@ export function MarketPage() {
             size="sm"
             onClick={handleScrapeAll}
             disabled={
-              showScrapeOverlay || selectedSellerIds.length === 0
+              !canManage || showScrapeOverlay || selectedSellerIds.length === 0
             }
             className="shadow-[0_0_24px_-8px_color-mix(in_srgb,#ff7670_70%,transparent)]"
           >

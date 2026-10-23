@@ -54,8 +54,10 @@ import {
   type GameOption,
 } from "@/types"
 import type { SnapshotSummary } from "@/lib/api"
+import { useAccess } from "@/context/AccessContext"
 
 export function SellerPage() {
+  const { canManage } = useAccess()
   const { sellerId = "" } = useParams()
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
@@ -404,7 +406,7 @@ export function SellerPage() {
               size="sm"
               className="text-muted-foreground hover:text-destructive"
               onClick={() => void handleRemove()}
-              disabled={isRunning || isPaused}
+              disabled={!canManage || isRunning || isPaused}
             >
               <Trash2 className="size-4" />
               Remove
@@ -507,7 +509,7 @@ export function SellerPage() {
             <Button
               size="lg"
               onClick={() => void start()}
-              disabled={showOverlay}
+              disabled={!canManage || showOverlay}
               className="h-12 gap-2 px-8 text-base font-semibold shadow-[0_0_32px_-8px_color-mix(in_srgb,#ff7670_70%,transparent)]"
             >
               <Zap className="size-4" />
@@ -522,7 +524,7 @@ export function SellerPage() {
               Deals
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              True cost = listed + 4.4% + €0.22 · scrapes auto-save to history
+              Estimated card total = (listed + €0.22) ÷ 0.956 · scrapes auto-save to history
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -560,7 +562,7 @@ export function SellerPage() {
                 variant="destructive"
                 size="sm"
                 className="gap-1.5"
-                disabled={Boolean(snapshotDeletingId)}
+                disabled={!canManage || Boolean(snapshotDeletingId)}
                 onClick={() =>
                   viewingSnapshotId &&
                   void handleDeleteSnapshot(viewingSnapshotId)

@@ -4,3 +4,7 @@ data/
 *.db
 *.db-shm
 *.db-wal
+.pnpm-store/
+.update-source/
+.update-backup-before-git/
+.deploy-check/
