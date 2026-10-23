@@ -21,9 +21,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
           </Link>
 
           <div className="flex shrink-0 flex-wrap gap-2">
-            {!canManage && <Button variant="ghost" size="sm" render={<a href="/admin" />}>
-              Admin sign-in
-            </Button>}
             <Button
               variant="outline"
               size="sm"

@@ -4,7 +4,7 @@ import { useAccess } from "@/context/AccessContext"
 
 export function ChatPage() {
   const { canManage } = useAccess()
-  if (!canManage) return <p>AI chat is available to administrators. <a className="underline" href="/admin">Sign in</a></p>
+  if (!canManage) return <p>Open your private invitation link to continue.</p>
   return (
     <div className="space-y-6">
       <div>

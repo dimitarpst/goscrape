@@ -1,89 +1,68 @@
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const express = require("express");
-const { once } = require("node:events");
-const { configureHosting } = require("../hosting");
-
-const password = "test-admin-secret-at-least-16";
-const config = {
-    NODE_ENV: "production", PUBLIC_ORIGIN: "https://scrape.govrse.app",
-    ADMIN_USER: "admin", ADMIN_PASSWORD: password
-};
-const authorization = `Basic ${Buffer.from(`admin:${password}`).toString("base64")}`;
-
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const express = require('express');
+const { once } = require('node:events');
+const { randomBytes } = require('node:crypto');
+const { configureHosting } = require('../hosting');
+const { hashToken } = require('../inviteAccess');
+const token = randomBytes(32).toString('base64url');
+const config = { NODE_ENV: 'production', PUBLIC_ORIGIN: 'https://scrape.govrse.app', ACCESS_LINK_HASHES: hashToken(token) };
 async function serverFor(t, env = config) {
-    const app = express();
-    configureHosting(app, env);
-    app.use((_req, res) => res.json({ reachedHandler: true }));
-    const server = app.listen(0, "127.0.0.1");
-    await once(server, "listening");
-    t.after(() => new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); }));
-    return (path, options) => fetch(`http://127.0.0.1:${server.address().port}${path}`, options);
+  const app = express(); configureHosting(app, env);
+  app.use((_req, res) => res.json({ reachedHandler: true }));
+  const server = app.listen(0, '127.0.0.1'); await once(server, 'listening');
+  t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }));
+  return (path, options) => fetch(`http://127.0.0.1:${server.address().port}${path}`, options);
 }
-
-test("production refuses to start without a strong admin secret and HTTPS origin", () => {
-    assert.throws(() => configureHosting(express(), { NODE_ENV: "production" }), /ADMIN_PASSWORD/);
-    assert.throws(() => configureHosting(express(), { ...config, PUBLIC_ORIGIN: "http://example.com" }), /HTTPS/);
+const accept = (request, value = token) => request('/api/invite/accept', { method: 'POST', headers: { 'content-type': 'application/json', origin: config.PUBLIC_ORIGIN }, body: JSON.stringify({ token: value }) });
+test('production requires approved links and HTTPS', () => {
+  assert.throws(() => configureHosting(express(), { ...config, ACCESS_LINK_HASHES: '' }), /ACCESS_LINK_HASHES/);
+  assert.throws(() => configureHosting(express(), { ...config, PUBLIC_ORIGIN: 'http://example.com' }), /HTTPS/);
 });
-
-test("public can browse but cannot read chats, scrape, or mutate data", async (t) => {
-    t.mock.method(console, "log", () => {});
-    const request = await serverFor(t);
-    for (const path of ["/healthz", "/market", "/api/sellers", "/api/compare/cross"]) {
-        assert.equal((await request(path)).status, 200);
-    }
-    assert.deepEqual(await (await request("/api/access")).json(), { canManage: false });
-    for (const [path, method] of [
-        ["/api/chat/sessions", "GET"], ["/API/CHAT/sessions", "GET"],
-        ["/scrapePage", "GET"], ["/scrapePage/", "HEAD"],
-        ["/api/sellers", "POST"], ["/api/snapshots/109", "DELETE"],
-        ["/api/sellers/1/snapshots/import", "POST"]
-    ]) {
-        const response = await request(path, { method });
-        assert.equal(response.status, 401, `${method} ${path}`);
-        assert.match(response.headers.get("www-authenticate"), /^Basic/);
-    }
+test('uninvited visitors cannot access pages or APIs and get no password popup', async t => {
+  t.mock.method(console, 'log', () => {}); const request = await serverFor(t);
+  assert.equal((await request('/healthz')).status, 200);
+  assert.equal((await request('/invite')).status, 200);
+  assert.deepEqual(await (await request('/api/access')).json(), { canManage: false });
+  for (const [path, method] of [['/market','GET'],['/api/sellers','GET'],['/API/CHAT/sessions','GET'],['/scrapePage','GET'],['/api/sellers','POST'],['/api/snapshots/109','DELETE']]) {
+    const response = await request(path, { method }); assert.equal(response.status, 401, path);
+    assert.equal(response.headers.get('www-authenticate'), null);
+    assert.match(response.headers.get('cache-control'), /no-store/);
+  }
 });
-
-test("admin can manage data, but cross-site admin requests are rejected", async (t) => {
-    t.mock.method(console, "log", () => {});
-    const request = await serverFor(t);
-    const headers = { authorization };
-    assert.deepEqual(await (await request("/api/access", { headers })).json(), { canManage: true });
-    assert.equal((await request("/api/sellers", { method: "POST", headers })).status, 200);
-    assert.equal((await request("/api/chat/sessions", { headers })).status, 200);
-    assert.equal((await request("/admin", { headers, redirect: "manual" })).status, 302);
-    assert.equal((await request("/api/sellers", { method: "POST", headers: {
-        ...headers, origin: "https://evil.example"
-    } })).status, 403);
-    assert.equal((await request("/scrapePage", { headers: {
-        ...headers, "sec-fetch-site": "cross-site"
-    } })).status, 403);
-    assert.equal((await request("/api/sellers", { method: "POST", headers: {
-        authorization: `Basic ${Buffer.from("admin:wrong").toString("base64")}`
-    } })).status, 401);
+test('link reuse, persistent browser access, restart survival and revocation', async t => {
+  t.mock.method(console, 'log', () => {}); const request = await serverFor(t);
+  const response = await accept(request); assert.equal(response.status, 200);
+  const setCookie = response.headers.get('set-cookie');
+  for (const flag of ['HttpOnly','Secure','SameSite=Lax','Max-Age=34560000','Path=/']) assert.ok(setCookie.includes(flag));
+  const headers = { cookie: setCookie.split(';')[0] };
+  assert.deepEqual(await (await request('/api/access', { headers })).json(), { canManage: true });
+  for (const [path, method] of [['/market','GET'],['/api/sellers','POST'],['/api/chat/sessions','GET'],['/scrapePage','GET']]) {
+    const result = await request(path, { headers, method }); assert.equal(result.status, 200);
+    assert.match(result.headers.get('set-cookie'), /Max-Age=34560000/);
+  }
+  assert.equal((await accept(request)).status, 200);
+  const restarted = await serverFor(t); assert.equal((await restarted('/market', { headers })).status, 200);
+  const revoked = await serverFor(t, { ...config, ACCESS_LINK_HASHES: hashToken('another invite') });
+  assert.equal((await revoked('/market', { headers })).status, 401);
+  assert.equal((await accept(revoked)).status, 401);
+  assert.equal((await accept(request, randomBytes(32).toString('base64url'))).status, 401);
+  assert.equal((await accept(request, '')).status, 401);
 });
-
-test("public API requests are limited and logs omit query strings and credentials", async (t) => {
-    const logs = [];
-    t.mock.method(console, "log", (line) => logs.push(line));
-    const request = await serverFor(t);
-    for (let i = 0; i < 120; i++) {
-        assert.equal((await request("/api/access?secret=never-log-this", { headers: { authorization } })).status, 200);
-    }
-    const limited = await request("/api/access");
-    assert.equal(limited.status, 429);
-    assert.ok(Number(limited.headers.get("retry-after")) > 0);
-    assert.equal((await request("/healthz")).status, 200);
-    assert.ok(!logs.join("\n").includes("never-log-this"));
-    assert.ok(!logs.join("\n").includes(password));
+test('cross-site actions and invitation redemption are blocked', async t => {
+  t.mock.method(console, 'log', () => {}); const request = await serverFor(t);
+  const headers = { cookie: `__Host-goscrape_access=${token}`, origin: 'https://evil.example' };
+  for (const path of ['/api/sellers','/api/invite/accept']) assert.equal((await request(path, { method: 'POST', headers })).status, 403);
+  assert.equal((await request('/scrapePage/', { headers: { cookie: headers.cookie, 'sec-fetch-site': 'cross-site' } })).status, 403);
 });
-
-test("local development stays usable without production credentials", async (t) => {
-    const request = await serverFor(t, { NODE_ENV: "development" });
-    assert.deepEqual(await (await request("/api/access")).json(), { canManage: true });
-    assert.equal((await request("/api/chat/sessions")).status, 200);
-    assert.equal((await request("/api/sellers", { method: "POST", headers: {
-        origin: "http://127.0.0.1:5174"
-    } })).status, 200);
+test('API throttling applies and credentials do not enter request logs', async t => {
+  const logs = []; t.mock.method(console, 'log', line => logs.push(line)); const request = await serverFor(t);
+  for (let i=0;i<120;i++) assert.equal((await request('/api/access?secret=never-log-this', { headers: { cookie: `__Host-goscrape_access=${token}` } })).status, 200);
+  assert.equal((await request('/api/access')).status, 429);
+  assert.equal((await request('/healthz')).status, 200);
+  assert.ok(!logs.join('\n').includes(token)); assert.ok(!logs.join('\n').includes('never-log-this'));
+});
+test('local development stays accessible', async t => {
+  const request = await serverFor(t, { NODE_ENV: 'development' });
+  assert.deepEqual(await (await request('/api/access')).json(), { canManage: true });
 });

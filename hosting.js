@@ -1,19 +1,8 @@
-const { createHash, timingSafeEqual, randomUUID } = require("node:crypto");
-
-function sameSecret(actual, expected) {
-    return timingSafeEqual(
-        createHash("sha256").update(actual).digest(),
-        createHash("sha256").update(expected).digest()
-    );
-}
+const { randomUUID } = require("node:crypto");
+const { configureInviteAccess } = require("./inviteAccess");
 
 function configureHosting(app, env = process.env) {
     const production = env.NODE_ENV === "production";
-    const username = env.ADMIN_USER || "admin";
-    const password = env.ADMIN_PASSWORD || "";
-    if (production && password.length < 16) {
-        throw new Error("Set ADMIN_PASSWORD to at least 16 characters before publishing.");
-    }
     const publicOrigin = env.PUBLIC_ORIGIN ? new URL(env.PUBLIC_ORIGIN).origin : null;
     if (production && (!publicOrigin || !publicOrigin.startsWith("https://"))) {
         throw new Error("Set PUBLIC_ORIGIN to the site's HTTPS origin.");
@@ -26,7 +15,7 @@ function configureHosting(app, env = process.env) {
     const requests = new Map();
     app.use((req, res, next) => {
         res.set("X-Content-Type-Options", "nosniff");
-        res.set("Referrer-Policy", "strict-origin-when-cross-origin");
+        res.set("Referrer-Policy", "no-referrer");
         res.set("X-Frame-Options", "DENY");
         const requestId = randomUUID();
         res.set("X-Request-ID", requestId);
@@ -39,6 +28,7 @@ function configureHosting(app, env = process.env) {
         }
 
         const route = req.path.toLowerCase();
+        res.set("Cache-Control", "private, no-store");
         const isApi = route.startsWith("/api/") ||
             ["/scrapepage", "/sellermeta", "/sellergames", "/admin"].includes(route.replace(/\/$/, ""));
         if (isApi) {
@@ -62,31 +52,16 @@ function configureHosting(app, env = process.env) {
             }
         }
 
-        const needsAdmin = !["GET", "HEAD", "OPTIONS"].includes(req.method) ||
-            /^\/api\/chat(?:\/|$)/.test(route) ||
-            /^\/(scrapepage|admin)\/?$/.test(route);
-        let authorized = !production && !password;
-        const authorization = req.get("authorization") || "";
-        if (password && /^Basic /i.test(authorization)) {
-            const decoded = Buffer.from(authorization.slice(6), "base64").toString("utf8");
-            authorized = sameSecret(decoded, `${username}:${password}`);
-        }
-        res.locals.isAdmin = authorized;
-        if (needsAdmin) {
+        if (!["GET", "HEAD", "OPTIONS"].includes(req.method) || /^\/scrapepage\/?$/.test(route)) {
             const origin = req.get("origin");
-            if ((production || password) && (req.get("sec-fetch-site") === "cross-site" ||
+            if (production && (req.get("sec-fetch-site") === "cross-site" ||
                 (origin && origin !== (publicOrigin || `${req.protocol}://${req.get("host")}`)))) {
                 return res.status(403).json({ error: "Cross-site admin requests are not allowed." });
-            }
-            if (!authorized) {
-                res.set("WWW-Authenticate", 'Basic realm="goscrape admin", charset="UTF-8"');
-                return res.status(401).json({ error: "Administrator login required." });
             }
         }
         next();
     });
-    app.get("/admin", (_req, res) => res.redirect("/"));
-    app.get("/api/access", (_req, res) => res.json({ canManage: res.locals.isAdmin }));
+    configureInviteAccess(app, env);
 }
 
 module.exports = { configureHosting };

@@ -1,8 +1,7 @@
 # Deploy scrape.govrse.app on Render
 
-The public site serves saved seller data and comparisons. Admin login is
-required for scraping, edits, imports, deletions, and all chat data/actions.
-This is a shared administrator login, not separate user accounts.
+The entire site is invite-only. Approved private links unlock all features.
+There are no passwords or roles. Links remain valid until revoked.
 
 ## Before the first deploy
 
@@ -20,11 +19,7 @@ Create a Blueprint from `https://github.com/dimitarpst/goscrape` using
 frontend, and serves both the app and API from the same origin. No Vite server
 or persistent disk is needed in production.
 
-Enter `SUPABASE_URL` and `SUPABASE_KEY` when prompted. Render generates
-`ADMIN_PASSWORD`; retrieve it in the service's Environment settings. Visit
-`https://scrape.govrse.app/admin` and use username `admin` with that password.
-The browser remembers HTTP Basic credentials; close the browser session to
-clear them. Use this shared account only on trusted devices over HTTPS.
+Enter SUPABASE_URL, SUPABASE_KEY, and ACCESS_LINK_HASHES when prompted. Generate permanent links with node scripts/create-access-link.js "Friend name". Private links are saved in data/access-links.md, which is ignored by Git. Set the combined ACCESS_LINK_HASHES output in Render. Preserve existing hashes when adding a person; remove their hash and redeploy to revoke their link and remembered browser access. Old ADMIN_USER and ADMIN_PASSWORD values are ignored.
 
 For AI chat, optionally add `OPENROUTER_API_KEY` in Render. Browsing and
 scraping work without it. `OPENROUTER_MODEL` is optional.
@@ -62,10 +57,12 @@ certificate. The `.app` domain must have working HTTPS before browser access.
 ## Verify after deployment
 
 Check `/healthz`, `/market`, a saved snapshot, and product images. In an
-incognito window, confirm chat and write APIs require admin login. Sign in
-as admin and test one scrape: Kaleoz may treat hosting-provider IPs differently
+incognito window, confirm the entire site requires an invitation. Open a link and test one scrape: Kaleoz may treat hosting-provider IPs differently
 from a residential connection. Verify the 1,841-diamond example remains
 EUR 23.09 listed + EUR 1.29 fee = EUR 24.38 estimated card total.
 
 References: https://render.com/docs/blueprint-spec,
 https://render.com/docs/configure-other-dns, https://render.com/docs/free.
+
+
+Invitation links use /invite#TOKEN; the fragment is cleared immediately and never sent in server URLs. Access is remembered using a Secure, HttpOnly cookie renewed for 400 days on use, subject to browser retention limits. If cookies are cleared or another device is used, reopen the same private link. Everyone holding a valid link has full access.
