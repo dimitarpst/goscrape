@@ -4,9 +4,11 @@ import { Group } from "@/components/Group"
 import { Hero, type HeroChip } from "@/components/Hero"
 import { Pills } from "@/components/Pills"
 import { PriceList, type PriceRowData } from "@/components/PriceList"
+import { PriceMatrix, type MatrixRow } from "@/components/PriceMatrix"
 import { Screen } from "@/components/Screen"
 import { SellerTiles, type SellerTileData } from "@/components/SellerTiles"
 import { Wordmark } from "@/components/Wordmark"
+import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { useRegisterPageContext } from "@/context/ChatContext"
 import { useBatchScraper } from "@/hooks/useBatchScraper"
@@ -160,6 +162,30 @@ export function HomePage() {
       .sort((a, b) => parseQuantity(a.quantity) - parseQuantity(b.quantity))
   })()
 
+  const matrix: MatrixRow[] = (() => {
+    if (!data) return []
+    return [...data.rows]
+      .sort((a, b) => parseQuantity(a.quantity) - parseQuantity(b.quantity))
+      .map((row) => ({
+        key: row.matchKey,
+        quantity: row.quantity,
+        imageUrl:
+          (row.bestSellerId ? row.bySeller[row.bestSellerId]?.imageUrl : null) ?? row.imageUrl,
+        cells: Object.fromEntries(
+          data.sellers.map((seller) => {
+            const listing = row.bySeller[seller.sellerId]
+            return [
+              seller.sellerId,
+              listing
+                ? { price: listing.price, pricePerUnit: listing.pricePerUnit, url: listing.listingUrl }
+                : null,
+            ]
+          }),
+        ),
+        cheapestSellerId: row.bestSellerId,
+      }))
+  })()
+
   const tiles: SellerTileData[] = (() => {
     if (!data || data.sellers.length < 2) return []
     const packs = data.rows.length
@@ -287,14 +313,26 @@ export function HomePage() {
       )}
 
       {rows.length > 0 && (
-        <PriceList
-          rows={rows}
-          gameId={gameId}
-          title="Cheapest by pack"
-          action={largeToggle ? <span className="hidden lg:inline-flex">{largeToggle}</span> : null}
-          scroll
-          className={tiles.length > 0 ? "mt-4 lg:mt-0" : "mt-8 lg:mt-0"}
-        />
+        <>
+          <PriceList
+            rows={rows}
+            gameId={gameId}
+            title="Cheapest by pack"
+            className={cn("lg:hidden", tiles.length > 0 ? "mt-4" : "mt-8")}
+          />
+          <PriceMatrix
+            rows={matrix}
+            sellers={(data?.sellers ?? []).map((seller) => ({
+              sellerId: seller.sellerId,
+              name: seller.sellerName,
+            }))}
+            gameId={gameId}
+            title={data && data.sellers.length > 1 ? "Price by seller" : "Prices"}
+            action={largeToggle || null}
+            scroll
+            className="hidden lg:flex"
+          />
+        </>
       )}
 
       {largeToggle && <div className="mt-2 flex justify-center lg:hidden">{largeToggle}</div>}

@@ -32,8 +32,16 @@ import {
 import { countHiddenMlItems, filterMobileLegendsItems } from "@/lib/mlFilters"
 import { filterGlobalItems } from "@/lib/regionFilters"
 import { fetchSellerGames, sellerStoreUrl } from "@/lib/sellers"
+import { fetchCrossCompare } from "@/lib/api"
+import type { CrossSellerResponse } from "@/types"
 import { cheapestItem, sortItemsByQuantity } from "@/lib/sort"
-import { DEFAULT_GAME_ID, type DiamondItem, type GameOption } from "@/types"
+import {
+  DEFAULT_GAME_ID,
+  ML_DEFAULT_MAX_DIAMONDS,
+  ML_EXPANDED_MAX_DIAMONDS,
+  type DiamondItem,
+  type GameOption,
+} from "@/types"
 import { cn } from "@/lib/utils"
 
 const OTHER = "other"
@@ -67,6 +75,7 @@ export function SellerPage() {
   const [confirmRemove, setConfirmRemove] = useState(false)
   const [busy, setBusy] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
+  const [market, setMarket] = useState<{ key: string; data: CrossSellerResponse | null } | null>(null)
 
   const scraper = useScraper(sellerId, gameId, false)
   const savedRunRef = useRef<number | null>(null)
@@ -129,6 +138,22 @@ export function SellerPage() {
       ignore = true
     }
   }, [viewingId])
+
+  // The market for this game, to show what the same pack costs elsewhere.
+  const marketKey = `${gameId}:${showLarge ? ML_EXPANDED_MAX_DIAMONDS : ML_DEFAULT_MAX_DIAMONDS}:${snapshots[0]?.id ?? 0}`
+  useEffect(() => {
+    let ignore = false
+    fetchCrossCompare({
+      gameId,
+      maxDiamonds: showLarge ? ML_EXPANDED_MAX_DIAMONDS : ML_DEFAULT_MAX_DIAMONDS,
+    })
+      .then((data) => !ignore && setMarket({ key: marketKey, data }))
+      .catch(() => !ignore && setMarket({ key: marketKey, data: null }))
+    return () => {
+      ignore = true
+    }
+  }, [gameId, marketKey, showLarge])
+  const marketData = market?.key === marketKey ? market.data : null
 
   const items = useMemo(
     () => (itemState?.id === viewingId ? itemState.items : []),
@@ -249,20 +274,38 @@ export function SellerPage() {
   const hiddenLarge = isMl ? countHiddenMlItems(globalItems, showLarge) : 0
   const best = useMemo(() => cheapestItem(displayed), [displayed])
 
-  const rows = useMemo<PriceRowData[]>(
-    () =>
-      displayed.map((item, index) => ({
+  const rows = useMemo<PriceRowData[]>(() => {
+    const names = Object.fromEntries(
+      (marketData?.sellers ?? []).map((seller) => [seller.sellerId, seller.sellerName]),
+    )
+    const byQuantity = new Map((marketData?.rows ?? []).map((row) => [row.quantity, row]))
+    const compare = (marketData?.sellers.length ?? 0) > 1
+    return displayed.map((item, index) => {
+      const row = byQuantity.get(item.diamonds)
+      const mine = row?.bySeller[sellerId]
+      const others = row
+        ? Object.entries(row.bySeller)
+            .filter(([id, listing]) => id !== sellerId && listing)
+            .map(([id, listing]) => ({ name: names[id] ?? id, price: listing!.price }))
+            .sort((a, b) => Number.parseFloat(a.price) - Number.parseFloat(b.price))
+        : []
+      const cheapest =
+        row !== undefined &&
+        row.bestSellerId === sellerId &&
+        mine?.pricePerUnit === item.pricePerDiamond
+      return {
         key: `${item.itemName}-${item.page}-${index}`,
         quantity: item.diamonds,
         imageUrl: item.imageUrl,
         detail: item.itemName,
+        others: compare ? others : undefined,
         pricePerUnit: item.pricePerDiamond,
         price: item.price,
         url: item.listingUrl,
-        best: item === best,
-      })),
-    [best, displayed],
-  )
+        best: compare ? cheapest : item === best,
+      }
+    })
+  }, [best, displayed, marketData, sellerId])
 
   const viewing = snapshots.find((entry) => entry.id === viewingId) ?? null
   const viewingOlder = viewing !== null && snapshots[0]?.id !== viewing.id

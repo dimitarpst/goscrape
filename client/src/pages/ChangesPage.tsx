@@ -247,16 +247,15 @@ export function ChangesPage() {
         <div className="mt-6 flex flex-col pb-8 lg:mt-0 lg:min-h-0 lg:flex-1 lg:pb-0">
           <Group title="By pack" scroll>
             <div className="hidden items-center gap-4 px-3 pb-2 text-xs font-medium tracking-wide text-quiet uppercase lg:flex">
-              <span className="w-10 shrink-0" />
-              <span className="flex-1">Pack</span>
-              <span className="flex-1">Listing</span>
-              <span className="w-44 text-right">You pay now</span>
+              <span className="w-12 shrink-0" />
+              <span className="w-44 shrink-0">Pack</span>
+              <span className="min-w-0 flex-1">Listing</span>
+              <span className="w-28 shrink-0 text-right">Then</span>
+              <span className="w-28 shrink-0 text-right">Now</span>
+              <span className="w-28 shrink-0 text-right">Change</span>
             </div>
             {shown.length === 0 ? (
-              <Row
-                label={<span className="text-muted-foreground">Nothing in this group.</span>}
-                trailing="none"
-              />
+              <p className="px-3 py-3 text-base text-muted-foreground">Nothing in this group.</p>
             ) : (
               shown.map((row, index) => {
                 const change = changeOf(row)
@@ -273,32 +272,36 @@ export function ChangesPage() {
                       ? "same"
                       : `${change > 0 ? "+" : "−"}${Math.abs(change).toFixed(1)}%`
                 return (
-                  <Row
+                  <div
                     key={`${row.itemName}-${index}`}
-                    leading={<Thumb gameId={gameId} />}
-                    label={
-                      <span className="lg:text-lg">
+                    className="flex items-center gap-3 rounded-2xl px-3 py-2.5 lg:gap-4 lg:py-3"
+                  >
+                    <Thumb gameId={gameId} className="lg:size-12" />
+                    <span className="min-w-0 flex-1 lg:w-44 lg:flex-none">
+                      <span className="block truncate text-base leading-6 lg:text-lg lg:leading-7">
                         <span className="font-medium">{formatDiamonds(row.snapshot2Diamonds)}</span>{" "}
-                        <span className="text-sm text-muted-foreground">
-                          {currency.quantityPlural}
-                        </span>
+                        <span className="text-sm text-muted-foreground">{currency.quantityPlural}</span>
                       </span>
-                    }
-                    detail={row.itemName}
-                    middle={
-                      <span className="truncate text-sm text-muted-foreground">{row.itemName}</span>
-                    }
-                    value={<span className="lg:text-lg">{formatEuro(row.snapshot2Price)}</span>}
-                    valueDetail={
-                      <>
-                        <span className={cn("font-medium", tone)}>{label}</span>
-                        {change !== null && change !== 0 && (
-                          <> · was {formatEuro(row.snapshot1Price)}</>
-                        )}
-                      </>
-                    }
-                    trailing="none"
-                  />
+                      <span className="block truncate text-sm leading-5 text-muted-foreground lg:hidden">
+                        {row.itemName}
+                      </span>
+                    </span>
+                    <span className="hidden min-w-0 flex-1 truncate text-sm text-muted-foreground lg:block">
+                      {row.itemName}
+                    </span>
+                    <span className="tabular hidden w-28 shrink-0 text-right text-base text-muted-foreground lg:block">
+                      {formatEuro(row.snapshot1Price)}
+                    </span>
+                    <span className="tabular shrink-0 text-right text-base leading-6 font-medium lg:w-28 lg:text-lg lg:leading-7">
+                      {formatEuro(row.snapshot2Price)}
+                      <span className="block text-xs leading-4 font-normal text-muted-foreground lg:hidden">
+                        was {formatEuro(row.snapshot1Price)}
+                      </span>
+                    </span>
+                    <span className={cn("tabular w-14 shrink-0 text-right text-sm font-medium lg:w-28 lg:text-base", tone)}>
+                      {label}
+                    </span>
+                  </div>
                 )
               })
             )}

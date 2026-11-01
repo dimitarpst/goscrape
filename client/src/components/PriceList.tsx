@@ -56,7 +56,7 @@ export function PriceList({
   const currency = getGameCurrencyLabels(gameId)
   const unit = currency.perUnitLabel.toLowerCase()
   const hasSellers = rows.some((row) => row.seller)
-  const hasOthers = rows.some((row) => row.others && row.others.length > 0)
+  const hasOthers = rows.some((row) => row.others !== undefined)
   const hasDetail = !hasSellers && rows.some((row) => row.detail)
 
   return (
@@ -133,7 +133,7 @@ export function PriceList({
                   </span>
                 ))}
                 {(row.others ?? []).length === 0 && (
-                  <span className="text-sm leading-5 text-quiet">Only here</span>
+                  <span className="text-sm leading-5 text-quiet">No one else sells it</span>
                 )}
               </span>
             )}
