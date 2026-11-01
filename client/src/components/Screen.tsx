@@ -3,8 +3,9 @@ import { cn } from "@/lib/utils"
 
 /**
  * Every screen is a status pane plus content. On a phone they stack in one
- * column; from lg up the pane sits on the left and stays put while the content
- * scrolls, like gobrick's Windows app.
+ * column that scrolls. From lg up it works like gobrick's Windows app: the
+ * pane sits on the left, the content fills the window height, and the cards
+ * scroll inside themselves rather than the page.
  */
 export function Screen({
   aside,
@@ -13,23 +14,23 @@ export function Screen({
 }: {
   aside: ReactNode
   children: ReactNode
-  /** Make the screen exactly one viewport tall, for the chat. */
+  /** Make the phone layout exactly one viewport tall too, for the chat. */
   fill?: boolean
 }) {
   return (
     <div
       className={cn(
-        "mx-auto w-full max-w-6xl px-4 sm:px-6 lg:grid lg:grid-cols-[22rem_minmax(0,1fr)] lg:gap-x-14 xl:grid-cols-[24rem_minmax(0,1fr)] xl:gap-x-20",
-        fill ? "flex h-svh flex-col lg:h-auto lg:min-h-svh" : "lg:min-h-svh",
+        "mx-auto w-full max-w-[96rem] px-4 sm:px-6 lg:grid lg:h-svh lg:grid-cols-[22rem_minmax(0,1fr)] lg:gap-x-12 lg:px-8 xl:grid-cols-[24rem_minmax(0,1fr)] xl:gap-x-16",
+        fill && "flex h-svh flex-col",
       )}
     >
-      <aside className="mx-auto w-full max-w-lg shrink-0 lg:sticky lg:top-0 lg:mx-0 lg:flex lg:h-svh lg:max-w-none lg:flex-col lg:py-8">
+      <aside className="mx-auto w-full max-w-lg shrink-0 lg:mx-0 lg:flex lg:h-svh lg:max-w-none lg:flex-col lg:py-8">
         {aside}
       </aside>
       <main
         className={cn(
-          "mx-auto w-full max-w-lg lg:mx-0 lg:max-w-3xl lg:py-8",
-          fill && "flex min-h-0 flex-1 flex-col lg:h-svh",
+          "mx-auto w-full max-w-lg lg:mx-0 lg:flex lg:h-svh lg:max-w-none lg:min-w-0 lg:flex-col lg:gap-4 lg:py-8",
+          fill && "flex min-h-0 flex-1 flex-col",
         )}
       >
         {children}

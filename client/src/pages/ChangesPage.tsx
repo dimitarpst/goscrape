@@ -243,8 +243,8 @@ export function ChangesPage() {
       }
     >
       {rows.length > 0 && (
-        <div className="mt-6 pb-8 lg:mt-0">
-          <Group title="By pack">
+        <div className="mt-6 flex flex-col pb-8 lg:mt-0 lg:min-h-0 lg:flex-1 lg:pb-0">
+          <Group title="By pack" scroll>
             {shown.length === 0 ? (
               <Row
                 label={<span className="text-muted-foreground">Nothing in this group.</span>}

@@ -10,6 +10,7 @@ import { Row } from "@/components/Row"
 import { Screen } from "@/components/Screen"
 import { ScreenTopBar } from "@/components/ScreenTopBar"
 import { Button } from "@/components/ui/button"
+import { Check, Trash2 } from "lucide-react"
 import { useRegisterPageContext } from "@/context/ChatContext"
 import { useScraper } from "@/hooks/useScraper"
 import { useSellers } from "@/hooks/useSellers"
@@ -33,6 +34,7 @@ import { filterGlobalItems } from "@/lib/regionFilters"
 import { fetchSellerGames, sellerStoreUrl } from "@/lib/sellers"
 import { cheapestItem, sortItemsByQuantity } from "@/lib/sort"
 import { DEFAULT_GAME_ID, type DiamondItem, type GameOption } from "@/types"
+import { cn } from "@/lib/utils"
 
 const OTHER = "other"
 
@@ -64,6 +66,7 @@ export function SellerPage() {
   const [historyDialog, setHistoryDialog] = useState(false)
   const [confirmRemove, setConfirmRemove] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
 
   const scraper = useScraper(sellerId, gameId, false)
   const savedRunRef = useRef<number | null>(null)
@@ -328,20 +331,73 @@ export function SellerPage() {
         }
   }
 
-  const more = snapshots.length > 0 && (
-    <Group>
-      {snapshots.length >= 2 && (
-        <Row
-          label="Changes"
-          detail="Since the previous scrape"
-          to={`/seller/${sellerId}/compare?gameId=${gameId}`}
-        />
-      )}
-      <Row
-        label="Past scrapes"
-        value={String(snapshots.length)}
-        onClick={() => setHistoryDialog(true)}
-      />
+  const changesRow = snapshots.length >= 2 && (
+    <Row
+      label="Changes"
+      detail="Since the previous scrape"
+      to={`/seller/${sellerId}/compare?gameId=${gameId}`}
+    />
+  )
+
+  const largeToggle = (hiddenLarge > 0 || (isMl && showLarge)) && (
+    <Button variant="quiet" size="sm" onClick={() => setLargeFor(showLarge ? null : listKey)}>
+      {showLarge ? "Smaller packs only" : `Show ${hiddenLarge} larger packs`}
+    </Button>
+  )
+
+  const historyCard = snapshots.length > 0 && (
+    <Group
+      title="Past scrapes"
+      scroll
+      className="hidden lg:flex lg:max-h-80 lg:flex-none"
+    >
+      <div onMouseLeave={() => setConfirmDelete(null)}>
+        {snapshots.map((entry) => {
+          const id = String(entry.id)
+          const selected = entry.id === viewingId
+          return (
+            <Row
+              key={entry.id}
+              label={formatSnapshotShort(entry.createdAt, entry.label)}
+              detail={formatRelative(entry.createdAt, entry.label)}
+              onClick={() => viewSnapshot(snapshots[0]?.id === entry.id ? null : id)}
+              className={cn(selected && "bg-foreground/5")}
+              trailing={
+                <span className="flex items-center gap-1">
+                  {selected && <Check className="size-5 text-primary" strokeWidth={2} />}
+                  {confirmDelete === id ? (
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      disabled={busy}
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        setConfirmDelete(null)
+                        void removeScrape(id)
+                      }}
+                    >
+                      Delete
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="quiet"
+                      size="icon-sm"
+                      aria-label="Delete"
+                      disabled={busy}
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        setConfirmDelete(id)
+                      }}
+                    >
+                      <Trash2 strokeWidth={1.75} />
+                    </Button>
+                  )}
+                </span>
+              }
+            />
+          )
+        })}
+      </div>
     </Group>
   )
 
@@ -413,30 +469,42 @@ export function SellerPage() {
             )}
           </div>
 
-          {more && <div className="mt-6 hidden lg:block">{more}</div>}
+          {changesRow && (
+            <div className="mt-6 hidden lg:block">
+              <Group>{changesRow}</Group>
+            </div>
+          )}
           <div className="mt-auto hidden pt-8 lg:block">{links}</div>
         </>
       }
     >
       {rows.length > 0 && (
-        <div className="mt-8 lg:mt-0">
-          <PriceList rows={rows} gameId={gameId} title="Prices" />
-        </div>
+        <PriceList
+          rows={rows}
+          gameId={gameId}
+          title="Prices"
+          action={largeToggle ? <span className="hidden lg:inline-flex">{largeToggle}</span> : null}
+          scroll
+          className="mt-8 lg:mt-0"
+        />
       )}
 
-      {hiddenLarge > 0 || (isMl && showLarge) ? (
-        <div className="mt-2 flex justify-center">
-          <Button
-            variant="quiet"
-            size="sm"
-            onClick={() => setLargeFor(showLarge ? null : listKey)}
-          >
-            {showLarge ? "Smaller packs only" : `Show ${hiddenLarge} larger packs`}
-          </Button>
-        </div>
-      ) : null}
+      {largeToggle && <div className="mt-2 flex justify-center lg:hidden">{largeToggle}</div>}
 
-      {more && <div className="mt-6 lg:hidden">{more}</div>}
+      {historyCard}
+
+      {snapshots.length > 0 && (
+        <div className="mt-6 lg:hidden">
+          <Group>
+            {changesRow}
+            <Row
+              label="Past scrapes"
+              value={String(snapshots.length)}
+              onClick={() => setHistoryDialog(true)}
+            />
+          </Group>
+        </div>
+      )}
       <div className="py-8 lg:hidden">{links}</div>
 
       <OptionDialog

@@ -1,27 +1,52 @@
-import { useEffect, useState } from "react"
-import { Link, useNavigate } from "react-router-dom"
-import { Avatar } from "@/components/Avatar"
+import { useEffect, useMemo, useState } from "react"
+import { useNavigate } from "react-router-dom"
 import { Group } from "@/components/Group"
 import { Hero } from "@/components/Hero"
 import { InlineAdd } from "@/components/InlineAdd"
 import { Screen } from "@/components/Screen"
 import { ScreenTopBar } from "@/components/ScreenTopBar"
+import { SellerTiles, type SellerTileData } from "@/components/SellerTiles"
 import { useSellers } from "@/hooks/useSellers"
-import { fetchLatestSnapshots } from "@/lib/api"
+import { fetchCrossCompare } from "@/lib/api"
 import { formatRelative } from "@/lib/datetime"
+import { formatPpd } from "@/lib/format"
+import { sellerStandings } from "@/lib/market"
 import { parseSellerId } from "@/lib/sellers"
-import { DEFAULT_GAME_ID, type LatestSnapshotMeta } from "@/types"
+import { DEFAULT_GAME_ID, type CrossSellerResponse } from "@/types"
 
 export function SellersPage() {
   const navigate = useNavigate()
   const { sellers, loading, error, addSeller } = useSellers()
-  const [latest, setLatest] = useState<LatestSnapshotMeta[]>([])
+  const [market, setMarket] = useState<CrossSellerResponse | null>(null)
 
   useEffect(() => {
-    fetchLatestSnapshots(DEFAULT_GAME_ID)
-      .then(setLatest)
-      .catch(() => setLatest([]))
+    let ignore = false
+    fetchCrossCompare({ gameId: DEFAULT_GAME_ID })
+      .then((data) => !ignore && setMarket(data))
+      .catch(() => !ignore && setMarket(null))
+    return () => {
+      ignore = true
+    }
   }, [sellers.length])
+
+  const bestId = market?.summary.bestOverall?.sellerId ?? null
+
+  const tiles = useMemo<SellerTileData[]>(() => {
+    const standings = market ? sellerStandings(market) : []
+    return sellers.map((seller) => {
+      const standing = standings.find((entry) => entry.sellerId === seller.sellerId)
+      return {
+        sellerId: seller.sellerId,
+        name: seller.name,
+        value: standing?.bestPerUnit ? formatPpd(standing.bestPerUnit) : "Not scraped yet",
+        note: standing
+          ? `${standing.itemCount} listings · ${formatRelative(standing.createdAt, standing.snapshotLabel)}`
+          : "Open to scrape",
+        to: `/seller/${seller.sellerId}`,
+        highlight: seller.sellerId === bestId,
+      }
+    })
+  }, [bestId, market, sellers])
 
   const count = sellers.length
 
@@ -36,6 +61,7 @@ export function SellersPage() {
             className="mt-10 lg:my-auto"
             gameId={DEFAULT_GAME_ID}
             title={loading ? "Loading…" : `${count} ${count === 1 ? "seller" : "sellers"}`}
+            status={count > 0 ? "Best price per diamond" : null}
             line={
               count === 0 && !loading
                 ? "Paste a Kaleoz store link to follow a seller."
@@ -45,39 +71,25 @@ export function SellersPage() {
         </>
       }
     >
-      <div className="mt-8 lg:mt-0">
-        <Group title="Your sellers">
-          <div className="flex flex-wrap gap-2 px-2 pt-1 pb-1">
-            {sellers.map((seller) => {
-              const meta = latest.find((entry) => entry.sellerId === seller.sellerId)
-              return (
-                <Link
-                  key={seller.sellerId}
-                  to={`/seller/${seller.sellerId}`}
-                  title={
-                    meta
-                      ? `${meta.itemCount} listings · ${formatRelative(meta.createdAt, meta.snapshotLabel)}`
-                      : "Not scraped yet"
-                  }
-                  className="inline-flex h-10 items-center gap-2 rounded-full border border-line pr-4 pl-1.5 text-sm font-medium transition-colors hover:bg-foreground/8"
-                >
-                  <Avatar name={seller.name} className="size-7 text-xs" />
-                  {seller.name}
-                </Link>
-              )
-            })}
-            <InlineAdd
-              label="Add seller"
-              placeholder="Kaleoz store link or seller ID"
-              validate={(value) => parseSellerId(value) !== null}
-              onSubmit={async (value) => {
-                const seller = await addSeller(value)
-                navigate(`/seller/${seller.sellerId}`)
-              }}
-            />
-          </div>
-        </Group>
-      </div>
+      <Group title="Your sellers" className="mt-8 lg:mt-0">
+        <SellerTiles
+          tiles={tiles}
+          className="px-1"
+          trailing={
+            <div className="flex w-36 items-center justify-center py-3">
+              <InlineAdd
+                label="Add seller"
+                placeholder="Kaleoz store link or seller ID"
+                validate={(value) => parseSellerId(value) !== null}
+                onSubmit={async (value) => {
+                  const seller = await addSeller(value)
+                  navigate(`/seller/${seller.sellerId}`)
+                }}
+              />
+            </div>
+          }
+        />
+      </Group>
       {error && <p className="mt-4 px-4 text-sm text-error">{error}</p>}
     </Screen>
   )

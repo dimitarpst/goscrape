@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react"
 import { Link, useSearchParams } from "react-router-dom"
+import { Group } from "@/components/Group"
 import { Hero, type HeroChip } from "@/components/Hero"
 import { Pills } from "@/components/Pills"
 import { PriceList, type PriceRowData } from "@/components/PriceList"
 import { Screen } from "@/components/Screen"
+import { SellerTiles, type SellerTileData } from "@/components/SellerTiles"
 import { Wordmark } from "@/components/Wordmark"
 import { Button } from "@/components/ui/button"
 import { useRegisterPageContext } from "@/context/ChatContext"
@@ -11,13 +13,14 @@ import { useBatchScraper } from "@/hooks/useBatchScraper"
 import { useSellers } from "@/hooks/useSellers"
 import { fetchCrossCompare } from "@/lib/api"
 import { formatRelative, snapshotSortTime } from "@/lib/datetime"
-import { formatDiamonds, formatEuro, formatPpd, parseQuantity } from "@/lib/format"
+import { formatDiamonds, formatEuro, formatPpd, parsePpd, parseQuantity } from "@/lib/format"
 import {
   PGR_GAME_ID,
   getGameCurrencyLabels,
   isMobileLegendsGame,
   resolveGameName,
 } from "@/lib/gameConfig"
+import { sellerStandings } from "@/lib/market"
 import {
   DEFAULT_GAME_ID,
   ML_DEFAULT_MAX_DIAMONDS,
@@ -104,8 +107,10 @@ export function HomePage() {
   }
 
   const best = data?.summary.bestOverall ?? null
+  const bestKey = best ? `${best.sellerId}:${best.matchKey}` : null
+  const bestSellerId = best?.sellerId ?? null
 
-  const rows = useMemo<PriceRowData[]>(() => {
+  const rows: PriceRowData[] = (() => {
     if (!data) return []
     const names = Object.fromEntries(
       data.sellers.map((seller) => [seller.sellerId, seller.sellerName]),
@@ -129,6 +134,10 @@ export function HomePage() {
             : row.sellerCount === 1 && data.sellers.length > 1
               ? "Only seller with this pack"
               : undefined
+        const others = Object.entries(row.bySeller)
+          .filter(([id, other]) => id !== sellerId && other)
+          .map(([id, other]) => ({ name: names[id] ?? id, pricePerUnit: other!.pricePerUnit }))
+          .sort((a, b) => parsePpd(a.pricePerUnit) - parsePpd(b.pricePerUnit))
         return [
           {
             key: row.matchKey,
@@ -136,15 +145,29 @@ export function HomePage() {
             imageUrl: listing.imageUrl ?? row.imageUrl,
             seller: names[sellerId] ?? sellerId,
             edge,
+            others: data.sellers.length > 1 ? others : undefined,
             pricePerUnit: listing.pricePerUnit,
             price: listing.price,
             url: listing.listingUrl,
-            best: best?.matchKey === row.matchKey && best.sellerId === sellerId,
+            best: bestKey === `${sellerId}:${row.matchKey}`,
           },
         ]
       })
       .sort((a, b) => parseQuantity(a.quantity) - parseQuantity(b.quantity))
-  }, [best, data])
+  })()
+
+  const tiles: SellerTileData[] = (() => {
+    if (!data || data.sellers.length < 2) return []
+    const packs = data.rows.length
+    return sellerStandings(data).map((seller) => ({
+      sellerId: seller.sellerId,
+      name: seller.name,
+      value: seller.bestPerUnit ? formatPpd(seller.bestPerUnit) : "No prices",
+      note: `wins ${seller.wins} of ${packs} packs`,
+      to: `/seller/${seller.sellerId}?gameId=${gameId}`,
+      highlight: seller.sellerId === bestSellerId,
+    }))
+  })()
 
   const updated = useMemo(() => {
     if (!data || data.sellers.length === 0) return null
@@ -193,6 +216,12 @@ export function HomePage() {
       sellers.map((seller) => ({ sellerId: seller.sellerId, sellerName: seller.name })),
     )
   }
+
+  const largeToggle = isMl && rows.length > 0 && (
+    <Button variant="quiet" size="sm" onClick={() => setLargeFor(showLarge ? null : gameId)}>
+      {showLarge ? "Smaller packs only" : "Show larger packs"}
+    </Button>
+  )
 
   return (
     <Screen
@@ -244,23 +273,24 @@ export function HomePage() {
         </>
       }
     >
-      {rows.length > 0 && (
-        <div className="mt-8 lg:mt-0">
-          <PriceList rows={rows} gameId={gameId} title="Cheapest by pack" />
-        </div>
+      {tiles.length > 0 && (
+        <Group title="Sellers" className="mt-8 lg:mt-0 lg:shrink-0">
+          <SellerTiles tiles={tiles} className="px-1" />
+        </Group>
       )}
 
-      {isMl && rows.length > 0 && (
-        <div className="mt-2 flex justify-center">
-          <Button
-            variant="quiet"
-            size="sm"
-            onClick={() => setLargeFor(showLarge ? null : gameId)}
-          >
-            {showLarge ? "Smaller packs only" : "Show larger packs"}
-          </Button>
-        </div>
+      {rows.length > 0 && (
+        <PriceList
+          rows={rows}
+          gameId={gameId}
+          title="Cheapest by pack"
+          action={largeToggle ? <span className="hidden lg:inline-flex">{largeToggle}</span> : null}
+          scroll
+          className={tiles.length > 0 ? "mt-4 lg:mt-0" : "mt-8 lg:mt-0"}
+        />
       )}
+
+      {largeToggle && <div className="mt-2 flex justify-center lg:hidden">{largeToggle}</div>}
 
       <FooterLinks className="flex justify-center gap-2 py-8 lg:hidden" />
     </Screen>
