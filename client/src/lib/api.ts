@@ -149,11 +149,11 @@ export async function requestSignInEmail(email: string, captcha: string | null) 
   if (!response.ok) await parseError(response)
 }
 
-export async function createSession(accessToken: string) {
+export async function createSession(token: string) {
   const response = await fetch("/api/auth/session", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ accessToken }),
+    body: JSON.stringify({ token }),
   })
   if (!response.ok) await parseError(response)
   return response.json() as Promise<{ ok: true; email: string }>

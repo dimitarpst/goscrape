@@ -10,17 +10,27 @@ const config = {
   SESSION_SECRET: 'a'.repeat(48),
   TURNSTILE_SITE_KEY: 'site-key',
   TURNSTILE_SECRET: 'turnstile-secret',
+  BREVO_API_KEY: 'brevo-key',
+  MAIL_FROM: 'noreply@example.com',
   ALLOWED_EMAILS: 'friend@example.com, @govrse.app',
 };
 
-/** Fake Supabase and Turnstile: "ok" passes the captcha, "tok:<email>" is a valid sign-in token. */
+/** Fake Brevo, database and Turnstile: "ok" passes the captcha; links are remembered in a map. */
 function fakeProviders() {
   const sent = [];
+  const links = new Map();
   return {
     sent,
+    links,
     verifyCaptcha: async (token) => token === 'ok',
-    sendSignInEmail: async (email, redirectTo) => { sent.push({ email, redirectTo }); },
-    emailForToken: async (token) => (token.startsWith('tok:') ? token.slice(4) : null),
+    rememberLink: async (email, token, expiresAt) => { links.set(token, { email, expiresAt, used: false }); },
+    sendSignInEmail: async (email, link, origin) => { sent.push({ email, link, origin }); },
+    emailForToken: async (token) => {
+      const entry = links.get(token);
+      if (!entry || entry.used || entry.expiresAt < new Date()) return null;
+      entry.used = true;
+      return entry.email;
+    },
   };
 }
 
@@ -37,10 +47,13 @@ async function serverFor(t, env = config, providers = fakeProviders()) {
   return { request, post, providers };
 }
 
-test('production requires a session secret, the captcha keys and HTTPS', () => {
+test('production requires a session secret, a mail sender and HTTPS; the captcha is optional', t => {
+  t.mock.method(console, 'warn', () => {});
   assert.throws(() => configureHosting(express(), { ...config, SESSION_SECRET: '' }, { access: fakeProviders() }), /SESSION_SECRET/);
-  assert.throws(() => configureHosting(express(), { ...config, TURNSTILE_SECRET: '' }, { access: fakeProviders() }), /TURNSTILE/);
+  assert.throws(() => configureHosting(express(), { ...config, BREVO_API_KEY: '' }, { access: fakeProviders() }), /BREVO_API_KEY/);
+  assert.throws(() => configureHosting(express(), { ...config, MAIL_FROM: 'nope' }, { access: fakeProviders() }), /MAIL_FROM/);
   assert.throws(() => configureHosting(express(), { ...config, PUBLIC_ORIGIN: 'http://example.com' }, { access: fakeProviders() }), /HTTPS/);
+  configureHosting(express(), { ...config, TURNSTILE_SECRET: '', TURNSTILE_SITE_KEY: '' }, { access: fakeProviders() });
 });
 
 test('signed-out visitors get the app shell but no data, and never a password popup', async t => {
@@ -65,13 +78,18 @@ test('an emailed link admits the browser and the cookie keeps working', async t 
   assert.equal(providers.sent.length, 0);
 
   assert.equal((await post('/api/auth/email', { email: ' Friend@Example.com ', captcha: 'ok' })).status, 200);
-  assert.deepEqual(providers.sent, [{ email: 'friend@example.com', redirectTo: 'https://scrape.govrse.app/auth' }]);
+  assert.equal(providers.sent.length, 1);
+  assert.equal(providers.sent[0].email, 'friend@example.com');
+  assert.equal(providers.sent[0].origin, 'https://scrape.govrse.app');
+  assert.match(providers.sent[0].link, /^https:\/\/scrape\.govrse\.app\/auth#token=[A-Za-z0-9_-]{43}$/);
+  const token = providers.sent[0].link.split('#token=')[1];
+  assert.equal(providers.links.get(token).email, 'friend@example.com');
   assert.equal((await post('/api/auth/email', { email: 'anyone@govrse.app', captcha: 'ok' })).status, 200);
 
-  assert.equal((await post('/api/auth/session', { accessToken: 'nonsense' })).status, 401);
-  assert.equal((await post('/api/auth/session', { accessToken: 'tok:stranger@example.com' })).status, 403);
-  const response = await post('/api/auth/session', { accessToken: 'tok:friend@example.com' });
+  assert.equal((await post('/api/auth/session', { token: 'nonsense' })).status, 401);
+  const response = await post('/api/auth/session', { token });
   assert.equal(response.status, 200);
+  assert.equal((await post('/api/auth/session', { token })).status, 401, 'a link works once');
   const setCookie = response.headers.get('set-cookie');
   for (const flag of ['__Host-goscrape_session=', 'HttpOnly', 'Secure', 'SameSite=Lax', 'Max-Age=34560000', 'Path=/']) assert.ok(setCookie.includes(flag), flag);
   const headers = { cookie: setCookie.split(';')[0] };
@@ -99,11 +117,20 @@ test('cross-site requests to sign in or act are blocked', async t => {
   assert.equal((await request('/scrapePage/', { headers: { 'sec-fetch-site': 'cross-site' } })).status, 403);
 });
 
+test('sign-in emails are limited per address and per visitor', async t => {
+  t.mock.method(console, 'log', () => {}); const { post } = await serverFor(t);
+  for (let i = 0; i < 3; i++) assert.equal((await post('/api/auth/email', { email: 'friend@example.com', captcha: 'ok' })).status, 200);
+  assert.equal((await post('/api/auth/email', { email: 'friend@example.com', captcha: 'ok' })).status, 429);
+  for (let i = 0; i < 7; i++) assert.equal((await post('/api/auth/email', { email: `p${i}@govrse.app`, captcha: 'ok' })).status, 200);
+  assert.equal((await post('/api/auth/email', { email: 'late@govrse.app', captcha: 'ok' })).status, 429);
+});
+
 test('API throttling applies and credentials do not enter request logs', async t => {
-  const logs = []; t.mock.method(console, 'log', line => logs.push(line)); const { request, post } = await serverFor(t);
-  const session = await post('/api/auth/session', { accessToken: 'tok:friend@example.com' });
+  const logs = []; t.mock.method(console, 'log', line => logs.push(line)); const { request, post, providers } = await serverFor(t);
+  await post('/api/auth/email', { email: 'friend@example.com', captcha: 'ok' });
+  const session = await post('/api/auth/session', { token: providers.sent[0].link.split('#token=')[1] });
   const headers = { cookie: session.headers.get('set-cookie').split(';')[0] };
-  for (let i = 0; i < 119; i++) assert.equal((await request('/api/access?secret=never-log-this', { headers })).status, 200);
+  for (let i = 0; i < 118; i++) assert.equal((await request('/api/access?secret=never-log-this', { headers })).status, 200);
   assert.equal((await request('/api/access')).status, 429);
   assert.equal((await request('/healthz')).status, 200);
   assert.ok(!logs.join('\n').includes(headers.cookie.split('=')[1]));

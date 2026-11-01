@@ -1,9 +1,9 @@
 # Deploy scrape.govrse.app on Render
 
 The entire site is private. You sign in with your email: a Cloudflare
-Turnstile check, then a link that Supabase Auth emails you. There are no
-passwords or roles; everyone signed in has every feature. `ALLOWED_EMAILS`
-limits who can sign in.
+Turnstile check when one is configured, then a link the server emails you
+through Brevo. There are no passwords or roles; everyone signed in has every
+feature. `ALLOWED_EMAILS` limits who can sign in.
 
 ## Before the first deploy
 
@@ -26,17 +26,19 @@ Environment variables:
 - `SUPABASE_URL`, `SUPABASE_KEY`: the project and its server key.
 - `SESSION_SECRET`: a long random string that signs the sign-in cookie.
   Changing it signs everyone out.
-- `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET`: from a Cloudflare Turnstile widget
-  created for `scrape.govrse.app`. Required in production.
+- `BREVO_API_KEY`: a Brevo API key (SMTP & API → API Keys). `MAIL_FROM` must
+  be a sender verified in Brevo, `MAIL_FROM_NAME` is the display name.
+  `BREVO_TEMPLATE_ID` optionally points at a Brevo transactional template
+  that receives `{{ params.link }}` and `{{ params.email }}`; without it the
+  server sends its own HTML.
 - `ALLOWED_EMAILS`: optional, comma-separated addresses or `@domains`. Empty
-  means anyone who passes the captcha and owns an email can sign in.
+  means anyone who owns an email can sign in.
+- `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET`: from a Cloudflare Turnstile widget
+  for `scrape.govrse.app`. Optional; without them sign-in has no captcha, only
+  the per-address and per-IP limits (3 emails per 15 minutes, 10 per hour).
 
-In Supabase, under Authentication → URL Configuration, set the Site URL to
-`https://scrape.govrse.app` and add `https://scrape.govrse.app/auth` to the
-Redirect URLs. The email comes from Authentication → Email Templates → Magic
-Link, where the design is yours; keep `{{ .ConfirmationURL }}` in it. The
-built-in sender is rate limited; add custom SMTP under Authentication →
-SMTP Settings if friends stop receiving emails.
+Links are single-use and expire after an hour. Their hashes live in the
+`public.sign_in_links` table, created by the `sign_in_links` migration.
 
 For AI chat, optionally add `OPENROUTER_API_KEY` in Render. Browsing and
 scraping work without it. `OPENROUTER_MODEL` is optional.
@@ -86,4 +88,4 @@ The emailed link lands on `/auth` with the token in the URL fragment, which
 is cleared immediately and never sent in server URLs. Access is remembered in
 a Secure, HttpOnly cookie renewed for 400 days on use, subject to browser
 retention limits. If cookies are cleared or another device is used, sign in
-again. Locally, with no `SESSION_SECRET`, the app is open.
+again. Locally, with no `SESSION_SECRET`, the app is open and no email is sent.

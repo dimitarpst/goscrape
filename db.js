@@ -556,8 +556,32 @@ async function deleteChatSession(sessionId) {
     if (error) throw error;
 }
 
+/** Remember a sign-in link by the hash of its token. */
+async function createSignInLink(email, tokenHash, expiresAt) {
+    const { error } = await getClient()
+        .from("sign_in_links")
+        .insert({ token_hash: tokenHash, email, expires_at: expiresAt.toISOString() });
+    if (error) throw new Error(error.message);
+}
+
+/** Use a sign-in link: returns its email the first time, null when unknown, used or expired. */
+async function consumeSignInLink(tokenHash) {
+    const { data, error } = await getClient()
+        .from("sign_in_links")
+        .update({ used_at: new Date().toISOString() })
+        .eq("token_hash", tokenHash)
+        .is("used_at", null)
+        .gt("expires_at", new Date().toISOString())
+        .select("email")
+        .maybeSingle();
+    if (error) throw new Error(error.message);
+    return data?.email ?? null;
+}
+
 module.exports = {
     initDb,
+    createSignInLink,
+    consumeSignInLink,
     listSellers,
     addSeller,
     getSeller,

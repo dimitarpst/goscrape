@@ -7,19 +7,16 @@ import { useAccess } from "@/context/AccessContext"
 import { createSession } from "@/lib/api"
 
 /**
- * Where the emailed link lands. Supabase puts the tokens in the URL fragment;
- * the fragment is read once, handed to the server to become the cookie, and
- * cleared from the address bar.
+ * Where the emailed link lands. The token sits in the URL fragment, so it is
+ * never sent to any server by the browser; it is read once, handed to our API
+ * to become the cookie, and cleared from the address bar.
  */
 export function AuthPage() {
   const navigate = useNavigate()
   const { refresh } = useAccess()
   const [link] = useState(() => {
     const params = new URLSearchParams(window.location.hash.replace(/^#/, ""))
-    return {
-      token: params.get("access_token"),
-      problem: params.get("error_description"),
-    }
+    return { token: params.get("token") }
   })
   const [failure, setFailure] = useState<string | null>(null)
 
@@ -40,7 +37,7 @@ export function AuthPage() {
     }
   }, [link.token, navigate, refresh])
 
-  const error = failure ?? (link.token ? null : (link.problem ?? "This sign-in link is missing or has already been used."))
+  const error = failure ?? (link.token ? null : "This sign-in link is missing or has already been used.")
 
   return (
     <main className="mx-auto flex min-h-svh w-full max-w-sm flex-col items-center px-6 pt-12 pb-10 text-center">
