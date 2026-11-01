@@ -1,7 +1,7 @@
 const { randomUUID } = require("node:crypto");
-const { configureInviteAccess } = require("./inviteAccess");
+const { configureEmailAccess } = require("./emailAccess");
 
-function configureHosting(app, env = process.env) {
+function configureHosting(app, env = process.env, options = {}) {
     const production = env.NODE_ENV === "production";
     const publicOrigin = env.PUBLIC_ORIGIN ? new URL(env.PUBLIC_ORIGIN).origin : null;
     if (production && (!publicOrigin || !publicOrigin.startsWith("https://"))) {
@@ -30,7 +30,7 @@ function configureHosting(app, env = process.env) {
         const route = req.path.toLowerCase();
         res.set("Cache-Control", "private, no-store");
         const isApi = route.startsWith("/api/") ||
-            ["/scrapepage", "/sellermeta", "/sellergames", "/admin"].includes(route.replace(/\/$/, ""));
+            ["/scrapepage", "/sellermeta", "/sellergames"].includes(route.replace(/\/$/, ""));
         if (isApi) {
             res.set("Cache-Control", "no-store");
             if (production) {
@@ -56,12 +56,12 @@ function configureHosting(app, env = process.env) {
             const origin = req.get("origin");
             if (production && (req.get("sec-fetch-site") === "cross-site" ||
                 (origin && origin !== (publicOrigin || `${req.protocol}://${req.get("host")}`)))) {
-                return res.status(403).json({ error: "Cross-site admin requests are not allowed." });
+                return res.status(403).json({ error: "Cross-site requests are not allowed." });
             }
         }
         next();
     });
-    configureInviteAccess(app, env);
+    configureEmailAccess(app, env, options.access);
 }
 
 module.exports = { configureHosting };

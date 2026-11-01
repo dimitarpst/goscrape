@@ -1,7 +1,9 @@
 # Deploy scrape.govrse.app on Render
 
-The entire site is invite-only. Approved private links unlock all features.
-There are no passwords or roles. Links remain valid until revoked.
+The entire site is private. You sign in with your email: a Cloudflare
+Turnstile check, then a link that Supabase Auth emails you. There are no
+passwords or roles; everyone signed in has every feature. `ALLOWED_EMAILS`
+limits who can sign in.
 
 ## Before the first deploy
 
@@ -19,7 +21,22 @@ Create a Blueprint from `https://github.com/dimitarpst/goscrape` using
 frontend, and serves both the app and API from the same origin. No Vite server
 or persistent disk is needed in production.
 
-Enter SUPABASE_URL, SUPABASE_KEY, and ACCESS_LINK_HASHES when prompted. Generate permanent links with node scripts/create-access-link.js "Friend name". Private links are saved in data/access-links.md, which is ignored by Git. Set the combined ACCESS_LINK_HASHES output in Render. Preserve existing hashes when adding a person; remove their hash and redeploy to revoke their link and remembered browser access. Old ADMIN_USER and ADMIN_PASSWORD values are ignored.
+Environment variables:
+
+- `SUPABASE_URL`, `SUPABASE_KEY`: the project and its server key.
+- `SESSION_SECRET`: a long random string that signs the sign-in cookie.
+  Changing it signs everyone out.
+- `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET`: from a Cloudflare Turnstile widget
+  created for `scrape.govrse.app`. Required in production.
+- `ALLOWED_EMAILS`: optional, comma-separated addresses or `@domains`. Empty
+  means anyone who passes the captcha and owns an email can sign in.
+
+In Supabase, under Authentication → URL Configuration, set the Site URL to
+`https://scrape.govrse.app` and add `https://scrape.govrse.app/auth` to the
+Redirect URLs. The email comes from Authentication → Email Templates → Magic
+Link, where the design is yours; keep `{{ .ConfirmationURL }}` in it. The
+built-in sender is rate limited; add custom SMTP under Authentication →
+SMTP Settings if friends stop receiving emails.
 
 For AI chat, optionally add `OPENROUTER_API_KEY` in Render. Browsing and
 scraping work without it. `OPENROUTER_MODEL` is optional.
@@ -57,7 +74,7 @@ certificate. The `.app` domain must have working HTTPS before browser access.
 ## Verify after deployment
 
 Check `/healthz`, `/market`, a saved snapshot, and product images. In an
-incognito window, confirm the entire site requires an invitation. Open a link and test one scrape: Kaleoz may treat hosting-provider IPs differently
+incognito window, confirm the site asks you to sign in. Sign in and test one scrape: Kaleoz may treat hosting-provider IPs differently
 from a residential connection. Verify the 1,841-diamond example remains
 EUR 23.09 listed + EUR 1.29 fee = EUR 24.38 estimated card total.
 
@@ -65,4 +82,8 @@ References: https://render.com/docs/blueprint-spec,
 https://render.com/docs/configure-other-dns, https://render.com/docs/free.
 
 
-Invitation links use /invite#TOKEN; the fragment is cleared immediately and never sent in server URLs. Access is remembered using a Secure, HttpOnly cookie renewed for 400 days on use, subject to browser retention limits. If cookies are cleared or another device is used, reopen the same private link. Everyone holding a valid link has full access.
+The emailed link lands on `/auth` with the token in the URL fragment, which
+is cleared immediately and never sent in server URLs. Access is remembered in
+a Secure, HttpOnly cookie renewed for 400 days on use, subject to browser
+retention limits. If cookies are cleared or another device is used, sign in
+again. Locally, with no `SESSION_SECRET`, the app is open.

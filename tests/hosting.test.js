@@ -2,67 +2,116 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const express = require('express');
 const { once } = require('node:events');
-const { randomBytes } = require('node:crypto');
 const { configureHosting } = require('../hosting');
-const { hashToken } = require('../inviteAccess');
-const token = randomBytes(32).toString('base64url');
-const config = { NODE_ENV: 'production', PUBLIC_ORIGIN: 'https://scrape.govrse.app', ACCESS_LINK_HASHES: hashToken(token) };
-async function serverFor(t, env = config) {
-  const app = express(); configureHosting(app, env);
+
+const config = {
+  NODE_ENV: 'production',
+  PUBLIC_ORIGIN: 'https://scrape.govrse.app',
+  SESSION_SECRET: 'a'.repeat(48),
+  TURNSTILE_SITE_KEY: 'site-key',
+  TURNSTILE_SECRET: 'turnstile-secret',
+  ALLOWED_EMAILS: 'friend@example.com, @govrse.app',
+};
+
+/** Fake Supabase and Turnstile: "ok" passes the captcha, "tok:<email>" is a valid sign-in token. */
+function fakeProviders() {
+  const sent = [];
+  return {
+    sent,
+    verifyCaptcha: async (token) => token === 'ok',
+    sendSignInEmail: async (email, redirectTo) => { sent.push({ email, redirectTo }); },
+    emailForToken: async (token) => (token.startsWith('tok:') ? token.slice(4) : null),
+  };
+}
+
+async function serverFor(t, env = config, providers = fakeProviders()) {
+  const app = express(); configureHosting(app, env, { access: providers });
   app.use((_req, res) => res.json({ reachedHandler: true }));
   const server = app.listen(0, '127.0.0.1'); await once(server, 'listening');
   t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }));
-  return (path, options) => fetch(`http://127.0.0.1:${server.address().port}${path}`, options);
+  const request = (path, options) => fetch(`http://127.0.0.1:${server.address().port}${path}`, options);
+  const post = (path, body, headers = {}) => request(path, {
+    method: 'POST', headers: { 'content-type': 'application/json', origin: config.PUBLIC_ORIGIN, ...headers },
+    body: JSON.stringify(body),
+  });
+  return { request, post, providers };
 }
-const accept = (request, value = token) => request('/api/invite/accept', { method: 'POST', headers: { 'content-type': 'application/json', origin: config.PUBLIC_ORIGIN }, body: JSON.stringify({ token: value }) });
-test('production requires approved links and HTTPS', () => {
-  assert.throws(() => configureHosting(express(), { ...config, ACCESS_LINK_HASHES: '' }), /ACCESS_LINK_HASHES/);
-  assert.throws(() => configureHosting(express(), { ...config, PUBLIC_ORIGIN: 'http://example.com' }), /HTTPS/);
+
+test('production requires a session secret, the captcha keys and HTTPS', () => {
+  assert.throws(() => configureHosting(express(), { ...config, SESSION_SECRET: '' }, { access: fakeProviders() }), /SESSION_SECRET/);
+  assert.throws(() => configureHosting(express(), { ...config, TURNSTILE_SECRET: '' }, { access: fakeProviders() }), /TURNSTILE/);
+  assert.throws(() => configureHosting(express(), { ...config, PUBLIC_ORIGIN: 'http://example.com' }, { access: fakeProviders() }), /HTTPS/);
 });
-test('uninvited visitors cannot access pages or APIs and get no password popup', async t => {
-  t.mock.method(console, 'log', () => {}); const request = await serverFor(t);
+
+test('signed-out visitors get the app shell but no data, and never a password popup', async t => {
+  t.mock.method(console, 'log', () => {}); const { request } = await serverFor(t);
   assert.equal((await request('/healthz')).status, 200);
-  assert.equal((await request('/invite')).status, 200);
-  assert.deepEqual(await (await request('/api/access')).json(), { canManage: false });
-  for (const [path, method] of [['/market','GET'],['/api/sellers','GET'],['/API/CHAT/sessions','GET'],['/scrapePage','GET'],['/api/sellers','POST'],['/api/snapshots/109','DELETE']]) {
+  assert.equal((await request('/')).status, 200);
+  assert.equal((await request('/auth')).status, 200);
+  assert.deepEqual(await (await request('/api/access')).json(), { canManage: false, email: null, turnstileSiteKey: 'site-key' });
+  for (const [path, method] of [['/api/sellers','GET'],['/API/CHAT/sessions','GET'],['/scrapePage','GET'],['/api/sellers','POST'],['/api/snapshots/109','DELETE']]) {
     const response = await request(path, { method }); assert.equal(response.status, 401, path);
     assert.equal(response.headers.get('www-authenticate'), null);
     assert.match(response.headers.get('cache-control'), /no-store/);
   }
 });
-test('link reuse, persistent browser access, restart survival and revocation', async t => {
-  t.mock.method(console, 'log', () => {}); const request = await serverFor(t);
-  const response = await accept(request); assert.equal(response.status, 200);
+
+test('an emailed link admits the browser and the cookie keeps working', async t => {
+  t.mock.method(console, 'log', () => {}); const { request, post, providers } = await serverFor(t);
+
+  assert.equal((await post('/api/auth/email', { email: 'not an email', captcha: 'ok' })).status, 400);
+  assert.equal((await post('/api/auth/email', { email: 'friend@example.com', captcha: 'bad' })).status, 400);
+  assert.equal((await post('/api/auth/email', { email: 'stranger@example.com', captcha: 'ok' })).status, 403);
+  assert.equal(providers.sent.length, 0);
+
+  assert.equal((await post('/api/auth/email', { email: ' Friend@Example.com ', captcha: 'ok' })).status, 200);
+  assert.deepEqual(providers.sent, [{ email: 'friend@example.com', redirectTo: 'https://scrape.govrse.app/auth' }]);
+  assert.equal((await post('/api/auth/email', { email: 'anyone@govrse.app', captcha: 'ok' })).status, 200);
+
+  assert.equal((await post('/api/auth/session', { accessToken: 'nonsense' })).status, 401);
+  assert.equal((await post('/api/auth/session', { accessToken: 'tok:stranger@example.com' })).status, 403);
+  const response = await post('/api/auth/session', { accessToken: 'tok:friend@example.com' });
+  assert.equal(response.status, 200);
   const setCookie = response.headers.get('set-cookie');
-  for (const flag of ['HttpOnly','Secure','SameSite=Lax','Max-Age=34560000','Path=/']) assert.ok(setCookie.includes(flag));
+  for (const flag of ['__Host-goscrape_session=', 'HttpOnly', 'Secure', 'SameSite=Lax', 'Max-Age=34560000', 'Path=/']) assert.ok(setCookie.includes(flag), flag);
   const headers = { cookie: setCookie.split(';')[0] };
-  assert.deepEqual(await (await request('/api/access', { headers })).json(), { canManage: true });
-  for (const [path, method] of [['/market','GET'],['/api/sellers','POST'],['/api/chat/sessions','GET'],['/scrapePage','GET']]) {
-    const result = await request(path, { headers, method }); assert.equal(result.status, 200);
+
+  assert.deepEqual(await (await request('/api/access', { headers })).json(), { canManage: true, email: 'friend@example.com', turnstileSiteKey: 'site-key' });
+  for (const [path, method] of [['/api/sellers','POST'],['/api/chat/sessions','GET'],['/scrapePage','GET']]) {
+    const result = await request(path, { headers, method }); assert.equal(result.status, 200, path);
     assert.match(result.headers.get('set-cookie'), /Max-Age=34560000/);
   }
-  assert.equal((await accept(request)).status, 200);
-  const restarted = await serverFor(t); assert.equal((await restarted('/market', { headers })).status, 200);
-  const revoked = await serverFor(t, { ...config, ACCESS_LINK_HASHES: hashToken('another invite') });
-  assert.equal((await revoked('/market', { headers })).status, 401);
-  assert.equal((await accept(revoked)).status, 401);
-  assert.equal((await accept(request, randomBytes(32).toString('base64url'))).status, 401);
-  assert.equal((await accept(request, '')).status, 401);
+
+  const restarted = await serverFor(t); assert.equal((await restarted.request('/api/sellers', { headers })).status, 200);
+  const rotated = await serverFor(t, { ...config, SESSION_SECRET: 'b'.repeat(48) });
+  assert.equal((await rotated.request('/api/sellers', { headers })).status, 401);
+
+  const signedOut = await post('/api/auth/signout', {}, headers);
+  assert.match(signedOut.headers.get('set-cookie'), /__Host-goscrape_session=;/);
 });
-test('cross-site actions and invitation redemption are blocked', async t => {
-  t.mock.method(console, 'log', () => {}); const request = await serverFor(t);
-  const headers = { cookie: `__Host-goscrape_access=${token}`, origin: 'https://evil.example' };
-  for (const path of ['/api/sellers','/api/invite/accept']) assert.equal((await request(path, { method: 'POST', headers })).status, 403);
-  assert.equal((await request('/scrapePage/', { headers: { cookie: headers.cookie, 'sec-fetch-site': 'cross-site' } })).status, 403);
+
+test('cross-site requests to sign in or act are blocked', async t => {
+  t.mock.method(console, 'log', () => {}); const { request } = await serverFor(t);
+  const headers = { 'content-type': 'application/json', origin: 'https://evil.example' };
+  for (const path of ['/api/sellers', '/api/auth/email', '/api/auth/session']) {
+    assert.equal((await request(path, { method: 'POST', headers, body: '{}' })).status, 403, path);
+  }
+  assert.equal((await request('/scrapePage/', { headers: { 'sec-fetch-site': 'cross-site' } })).status, 403);
 });
+
 test('API throttling applies and credentials do not enter request logs', async t => {
-  const logs = []; t.mock.method(console, 'log', line => logs.push(line)); const request = await serverFor(t);
-  for (let i=0;i<120;i++) assert.equal((await request('/api/access?secret=never-log-this', { headers: { cookie: `__Host-goscrape_access=${token}` } })).status, 200);
+  const logs = []; t.mock.method(console, 'log', line => logs.push(line)); const { request, post } = await serverFor(t);
+  const session = await post('/api/auth/session', { accessToken: 'tok:friend@example.com' });
+  const headers = { cookie: session.headers.get('set-cookie').split(';')[0] };
+  for (let i = 0; i < 119; i++) assert.equal((await request('/api/access?secret=never-log-this', { headers })).status, 200);
   assert.equal((await request('/api/access')).status, 429);
   assert.equal((await request('/healthz')).status, 200);
-  assert.ok(!logs.join('\n').includes(token)); assert.ok(!logs.join('\n').includes('never-log-this'));
+  assert.ok(!logs.join('\n').includes(headers.cookie.split('=')[1]));
+  assert.ok(!logs.join('\n').includes('never-log-this'));
 });
-test('local development stays accessible', async t => {
-  const request = await serverFor(t, { NODE_ENV: 'development' });
-  assert.deepEqual(await (await request('/api/access')).json(), { canManage: true });
+
+test('local development without a secret stays open', async t => {
+  const { request } = await serverFor(t, { NODE_ENV: 'development' });
+  assert.deepEqual(await (await request('/api/access')).json(), { canManage: true, email: 'dev@localhost', turnstileSiteKey: null });
+  assert.equal((await request('/api/sellers')).status, 200);
 });

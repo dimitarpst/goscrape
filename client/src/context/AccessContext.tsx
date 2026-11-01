@@ -1,36 +1,68 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react"
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react"
+import { fetchAccess, signOut as signOutRequest, type AccessInfo } from "@/lib/api"
 
 export type AccessStatus = "loading" | "admitted" | "denied"
 
-const AccessContext = createContext<{ status: AccessStatus; canManage: boolean }>({
+interface AccessValue {
+  status: AccessStatus
+  canManage: boolean
+  email: string | null
+  turnstileSiteKey: string | null
+  refresh: () => Promise<void>
+  signOut: () => Promise<void>
+}
+
+const AccessContext = createContext<AccessValue>({
   status: "loading",
   canManage: false,
+  email: null,
+  turnstileSiteKey: null,
+  refresh: async () => {},
+  signOut: async () => {},
 })
 
 export function AccessProvider({ children }: { children: ReactNode }) {
-  const [status, setStatus] = useState<AccessStatus>("loading")
+  const [info, setInfo] = useState<AccessInfo | undefined>(undefined)
 
-  useEffect(() => {
-    let active = true
-    fetch("/api/access")
-      .then((response) => (response.ok ? response.json() : null))
-      .then((access: { canManage?: boolean } | null) => {
-        if (!active) return
-        // Only a clear "no" from the server shows the invitation message;
-        // a network problem surfaces on the screens themselves.
-        setStatus(access && access.canManage !== true ? "denied" : "admitted")
-      })
-      .catch(() => active && setStatus("admitted"))
-    return () => {
-      active = false
+  const refresh = useCallback(async () => {
+    try {
+      setInfo(await fetchAccess())
+    } catch {
+      // A network problem surfaces on the screens themselves.
+      setInfo({ canManage: true, email: null, turnstileSiteKey: null })
     }
   }, [])
 
-  return (
-    <AccessContext.Provider value={{ status, canManage: status === "admitted" }}>
-      {children}
-    </AccessContext.Provider>
+  useEffect(() => {
+    void refresh()
+  }, [refresh])
+
+  const signOut = useCallback(async () => {
+    await signOutRequest()
+    await refresh()
+  }, [refresh])
+
+  const value = useMemo<AccessValue>(
+    () => ({
+      status: info === undefined ? "loading" : info.canManage ? "admitted" : "denied",
+      canManage: info?.canManage === true,
+      email: info?.email ?? null,
+      turnstileSiteKey: info?.turnstileSiteKey ?? null,
+      refresh,
+      signOut,
+    }),
+    [info, refresh, signOut],
   )
+
+  return <AccessContext.Provider value={value}>{children}</AccessContext.Provider>
 }
 
 export function useAccess() {

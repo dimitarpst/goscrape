@@ -17,7 +17,13 @@ services:
         value: 24.19.0
       - key: PUBLIC_ORIGIN
         value: https://scrape.govrse.app
-      - key: ACCESS_LINK_HASHES
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: TURNSTILE_SITE_KEY
+        sync: false
+      - key: TURNSTILE_SECRET
+        sync: false
+      - key: ALLOWED_EMAILS
         sync: false
       - key: SUPABASE_URL
         sync: false

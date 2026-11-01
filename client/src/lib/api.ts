@@ -127,3 +127,39 @@ export async function fetchCrossCompare(options: CrossCompareOptions) {
 export async function fetchSnapshotsForPicker(sellerId: string, gameId: string) {
   return fetchSnapshots(sellerId, gameId)
 }
+
+export interface AccessInfo {
+  canManage: boolean
+  email: string | null
+  turnstileSiteKey: string | null
+}
+
+export async function fetchAccess() {
+  const response = await fetch("/api/access")
+  if (!response.ok) await parseError(response)
+  return response.json() as Promise<AccessInfo>
+}
+
+export async function requestSignInEmail(email: string, captcha: string | null) {
+  const response = await fetch("/api/auth/email", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, captcha }),
+  })
+  if (!response.ok) await parseError(response)
+}
+
+export async function createSession(accessToken: string) {
+  const response = await fetch("/api/auth/session", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ accessToken }),
+  })
+  if (!response.ok) await parseError(response)
+  return response.json() as Promise<{ ok: true; email: string }>
+}
+
+export async function signOut() {
+  const response = await fetch("/api/auth/signout", { method: "POST" })
+  if (!response.ok) await parseError(response)
+}

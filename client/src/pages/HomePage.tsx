@@ -10,6 +10,7 @@ import { SellerTiles, type SellerTileData } from "@/components/SellerTiles"
 import { Wordmark } from "@/components/Wordmark"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
+import { useAccess } from "@/context/AccessContext"
 import { useRegisterPageContext } from "@/context/ChatContext"
 import { useBatchScraper } from "@/hooks/useBatchScraper"
 import { useSellers } from "@/hooks/useSellers"
@@ -42,6 +43,7 @@ interface MarketResult {
 }
 
 function FooterLinks({ className }: { className?: string }) {
+  const { signOut } = useAccess()
   return (
     <div className={className}>
       <Button variant="text" size="sm" render={<Link to="/sellers" />}>
@@ -49,6 +51,9 @@ function FooterLinks({ className }: { className?: string }) {
       </Button>
       <Button variant="text" size="sm" render={<Link to="/ask" />}>
         Ask
+      </Button>
+      <Button variant="quiet" size="sm" onClick={() => void signOut()}>
+        Sign out
       </Button>
     </div>
   )
