@@ -8,6 +8,7 @@ export function Group({
   action,
   children,
   className,
+  bodyClassName,
   scroll = false,
   collapsed = false,
   onToggle,
@@ -16,6 +17,8 @@ export function Group({
   action?: ReactNode
   children: ReactNode
   className?: string
+  /** Extra classes for the body, e.g. to let a wide grid scroll sideways. */
+  bodyClassName?: string
   /** On wide screens, take the remaining height and scroll the body inside the card. */
   scroll?: boolean
   /** With `onToggle`, the card folds down to its title row. */
@@ -24,7 +27,13 @@ export function Group({
 }) {
   const collapsible = onToggle !== undefined
   const body = (
-    <div className={cn("-mx-2", scroll && "lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:px-0")}>
+    <div
+      className={cn(
+        "-mx-2",
+        scroll && "lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:px-0",
+        bodyClassName,
+      )}
+    >
       {children}
     </div>
   )
