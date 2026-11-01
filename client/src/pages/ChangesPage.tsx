@@ -2,9 +2,11 @@ import { useEffect, useMemo, useState } from "react"
 import { Link, useParams, useSearchParams } from "react-router-dom"
 import { CurrencyIcon } from "@/components/CurrencyIcon"
 import { Group } from "@/components/Group"
+import { Hero } from "@/components/Hero"
 import { OptionDialog, type DialogOption } from "@/components/OptionDialog"
 import { Pills } from "@/components/Pills"
 import { Row } from "@/components/Row"
+import { Screen } from "@/components/Screen"
 import { ScreenTopBar } from "@/components/ScreenTopBar"
 import { Button } from "@/components/ui/button"
 import { useRegisterPageContext } from "@/context/ChatContext"
@@ -55,7 +57,10 @@ export function ChangesPage() {
   const thenId = searchParams.get("then") ?? ""
   const nowId = searchParams.get("now") ?? ""
   const loaded = snapshotState?.key === listKey
-  const snapshots = loaded ? snapshotState.list : []
+  const snapshots = useMemo(
+    () => (snapshotState?.key === listKey ? snapshotState.list : []),
+    [listKey, snapshotState],
+  )
 
   useRegisterPageContext({ page: "compare", sellerId, sellerName: seller?.name, gameId, gameName })
 
@@ -142,130 +147,148 @@ export function ChangesPage() {
   const thenSnapshot = find(thenId)
   const nowSnapshot = find(nowId)
   const back = `/seller/${sellerId}?gameId=${gameId}`
+  const tooFew = loaded && snapshots.length < 2
 
-  if (loading) {
-    return (
-      <div className="pt-2">
-        <ScreenTopBar back={back} title="Changes" />
-      </div>
-    )
-  }
+  const avg = summary.avgPpdChange
+  const heroTitle = comparing
+    ? "Comparing…"
+    : tooFew
+      ? "Nothing to compare yet"
+      : rows.length === 0
+        ? "No matching packs"
+        : avg !== null && avg < 0
+          ? "Cheaper than before"
+          : avg !== null && avg > 0
+            ? "Pricier than before"
+            : "About the same"
+  const heroNumber =
+    !comparing && rows.length > 0 && avg !== null
+      ? `${avg > 0 ? "+" : avg < 0 ? "−" : ""}${Math.abs(avg).toFixed(1)}%`
+      : undefined
+  const heroLine = tooFew
+    ? `Scrape ${seller?.name ?? "this seller"} twice to see what changed.`
+    : rows.length > 0
+      ? `${currency.perUnitLabel} on average · ${rows.length} packs`
+      : null
+  const heroChip =
+    rows.length > 0
+      ? `${summary.ppdImproved} cheaper · ${summary.ppdWorse} pricier · ${summary.ppdSame} same`
+      : null
+
+  const pickers = !tooFew && (
+    <Group>
+      <Row
+        label="Then"
+        value={
+          thenSnapshot ? formatSnapshotShort(thenSnapshot.createdAt, thenSnapshot.label) : "…"
+        }
+        valueDetail={
+          thenSnapshot ? formatRelative(thenSnapshot.createdAt, thenSnapshot.label) : undefined
+        }
+        onClick={() => setPicking("then")}
+      />
+      <Row
+        label="Now"
+        value={nowSnapshot ? formatSnapshotShort(nowSnapshot.createdAt, nowSnapshot.label) : "…"}
+        valueDetail={
+          nowSnapshot ? formatRelative(nowSnapshot.createdAt, nowSnapshot.label) : undefined
+        }
+        onClick={() => setPicking("now")}
+      />
+    </Group>
+  )
 
   return (
-    <div className="pt-2 pb-8">
-      <ScreenTopBar back={back} title="Changes" />
-
-      {loaded && snapshots.length < 2 ? (
-        <div className="mt-10 space-y-5 text-center">
-          <p className="text-base text-muted-foreground">
-            Scrape {seller?.name ?? "this seller"} twice to see what changed.
-          </p>
-          <Button variant="tonal" render={<Link to={back} />}>
-            Back to {seller?.name ?? "seller"}
-          </Button>
-        </div>
-      ) : (
+    <Screen
+      aside={
         <>
-          <div className="mt-3">
-            <Group>
-              <Row
-                label="Then"
-                value={
-                  thenSnapshot
-                    ? formatSnapshotShort(thenSnapshot.createdAt, thenSnapshot.label)
-                    : "…"
-                }
-                valueDetail={
-                  thenSnapshot
-                    ? formatRelative(thenSnapshot.createdAt, thenSnapshot.label)
-                    : undefined
-                }
-                onClick={() => setPicking("then")}
-              />
-              <Row
-                label="Now"
-                value={
-                  nowSnapshot ? formatSnapshotShort(nowSnapshot.createdAt, nowSnapshot.label) : "…"
-                }
-                valueDetail={
-                  nowSnapshot ? formatRelative(nowSnapshot.createdAt, nowSnapshot.label) : undefined
-                }
-                onClick={() => setPicking("now")}
-              />
-            </Group>
+          <div className="pt-2 lg:pt-0">
+            <ScreenTopBar back={back} title="Changes" />
           </div>
-
-          <p className="mt-7 text-center text-sm leading-5 text-muted-foreground">
-            {comparing
-              ? "Comparing…"
-              : rows.length === 0
-                ? "No matching packs between these two scrapes."
-                : `${summary.ppdImproved} cheaper · ${summary.ppdWorse} pricier · ${summary.ppdSame} unchanged`}
-          </p>
-
+          {pickers && <div className="mt-3">{pickers}</div>}
+          {!loading && (
+            <Hero
+              className="mt-8 lg:mt-auto"
+              title={heroTitle}
+              number={heroNumber}
+              line={heroLine}
+              chip={heroChip}
+              busy={comparing}
+            />
+          )}
+          {tooFew && (
+            <div className="mt-6 flex justify-center">
+              <Button variant="tonal" render={<Link to={back} />}>
+                Back to {seller?.name ?? "seller"}
+              </Button>
+            </div>
+          )}
           {rows.length > 0 && (
-            <>
-              <Pills
-                className="mt-4 justify-center"
-                options={FILTERS}
-                value={filter}
-                onChange={(id) => setFilter(id as Filter)}
-              />
-
-              <div className="mt-6">
-                <Group>
-                  {shown.length === 0 ? (
-                    <Row
-                      label={<span className="text-muted-foreground">Nothing in this group.</span>}
-                      trailing="none"
-                    />
-                  ) : (
-                    shown.map((row, index) => {
-                      const change = changeOf(row)
-                      const tone =
-                        change === null || change === 0
-                          ? "text-muted-foreground"
-                          : change < 0
-                            ? "text-primary"
-                            : "text-error"
-                      const label =
-                        change === null
-                          ? "no data"
-                          : change === 0
-                            ? "same"
-                            : `${change > 0 ? "+" : "−"}${Math.abs(change).toFixed(1)}%`
-                      return (
-                        <Row
-                          key={`${row.itemName}-${index}`}
-                          leading={<CurrencyIcon gameId={gameId} size="md" />}
-                          label={
-                            <>
-                              {formatDiamonds(row.snapshot2Diamonds)}{" "}
-                              <span className="text-sm text-muted-foreground">
-                                {currency.quantityPlural}
-                              </span>
-                            </>
-                          }
-                          detail={row.itemName}
-                          value={formatPpd(row.snapshot2PPD)}
-                          valueDetail={
-                            <>
-                              <span className={cn("font-medium", tone)}>{label}</span>
-                              {change !== null && change !== 0 && (
-                                <> · was {formatPpd(row.snapshot1PPD)}</>
-                              )}
-                            </>
-                          }
-                          trailing="none"
-                        />
-                      )
-                    })
-                  )}
-                </Group>
-              </div>
-            </>
+            <Pills
+              className="mt-7 justify-center"
+              options={FILTERS}
+              value={filter}
+              onChange={(id) => setFilter(id as Filter)}
+            />
           )}
         </>
+      }
+    >
+      {rows.length > 0 && (
+        <div className="mt-6 pb-8 lg:mt-0">
+          <Group>
+            {shown.length === 0 ? (
+              <Row
+                label={<span className="text-muted-foreground">Nothing in this group.</span>}
+                trailing="none"
+              />
+            ) : (
+              shown.map((row, index) => {
+                const change = changeOf(row)
+                const tone =
+                  change === null || change === 0
+                    ? "text-muted-foreground"
+                    : change < 0
+                      ? "text-primary"
+                      : "text-error"
+                const label =
+                  change === null
+                    ? "no data"
+                    : change === 0
+                      ? "same"
+                      : `${change > 0 ? "+" : "−"}${Math.abs(change).toFixed(1)}%`
+                return (
+                  <Row
+                    key={`${row.itemName}-${index}`}
+                    leading={<CurrencyIcon gameId={gameId} size="md" />}
+                    label={
+                      <>
+                        {formatDiamonds(row.snapshot2Diamonds)}{" "}
+                        <span className="text-sm text-muted-foreground">
+                          {currency.quantityPlural}
+                        </span>
+                      </>
+                    }
+                    detail={row.itemName}
+                    middle={
+                      <span className="truncate text-sm text-muted-foreground">{row.itemName}</span>
+                    }
+                    value={formatPpd(row.snapshot2PPD)}
+                    valueDetail={
+                      <>
+                        <span className={cn("font-medium", tone)}>{label}</span>
+                        {change !== null && change !== 0 && (
+                          <> · was {formatPpd(row.snapshot1PPD)}</>
+                        )}
+                      </>
+                    }
+                    trailing="none"
+                  />
+                )
+              })
+            )}
+          </Group>
+        </div>
       )}
 
       <OptionDialog
@@ -276,6 +299,6 @@ export function ChangesPage() {
         value={picking === "then" ? thenId : nowId}
         onSelect={(id) => picking && pick(picking, id)}
       />
-    </div>
+    </Screen>
   )
 }

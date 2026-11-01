@@ -2,12 +2,13 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { toast } from "sonner"
 import { Group } from "@/components/Group"
+import { Hero } from "@/components/Hero"
 import { OptionDialog } from "@/components/OptionDialog"
 import { Pills, type PillOption } from "@/components/Pills"
 import { PriceList, type PriceRowData } from "@/components/PriceList"
 import { Row } from "@/components/Row"
+import { Screen } from "@/components/Screen"
 import { ScreenTopBar } from "@/components/ScreenTopBar"
-import { Spinner } from "@/components/Spinner"
 import { Button } from "@/components/ui/button"
 import { useRegisterPageContext } from "@/context/ChatContext"
 import { useScraper } from "@/hooks/useScraper"
@@ -68,7 +69,10 @@ export function SellerPage() {
   const savedRunRef = useRef<number | null>(null)
 
   const snapshotsLoaded = snapshotState?.key === listKey
-  const snapshots = snapshotsLoaded ? snapshotState.list : []
+  const snapshots = useMemo(
+    () => (snapshotState?.key === listKey ? snapshotState.list : []),
+    [listKey, snapshotState],
+  )
   const showLarge = largeFor === listKey
 
   const gameName = resolveGameName(
@@ -123,7 +127,10 @@ export function SellerPage() {
     }
   }, [viewingId])
 
-  const items = itemState?.id === viewingId ? itemState.items : []
+  const items = useMemo(
+    () => (itemState?.id === viewingId ? itemState.items : []),
+    [itemState, viewingId],
+  )
   const itemsLoading = viewingId !== null && itemState?.id !== viewingId
   const scraping = scraper.isRunning || scraper.isPaused
 
@@ -258,98 +265,157 @@ export function SellerPage() {
 
   if (sellersLoading) {
     return (
-      <div className="pt-2">
-        <ScreenTopBar back="/sellers" title="" />
-      </div>
+      <Screen
+        aside={
+          <div className="pt-2 lg:pt-0">
+            <ScreenTopBar back="/sellers" title="" />
+          </div>
+        }
+      >
+        {null}
+      </Screen>
     )
   }
 
   if (!seller) {
     return (
-      <div className="pt-2">
-        <ScreenTopBar back="/sellers" title="Seller" />
-        <p className="mt-8 text-center text-base text-muted-foreground">
+      <Screen
+        aside={
+          <div className="pt-2 lg:pt-0">
+            <ScreenTopBar back="/sellers" title="Seller" />
+          </div>
+        }
+      >
+        <p className="mt-8 text-center text-base text-muted-foreground lg:mt-14">
           This seller is no longer in your list.
         </p>
-      </div>
+      </Screen>
     )
   }
 
-  let headline: ReactNode
+  let title: ReactNode
+  let number: ReactNode | undefined
   let line: ReactNode = null
+  let chip: ReactNode = null
   if (scraping) {
-    headline = (
-      <>
-        <Spinner />
-        {scraper.isPaused ? "Paused" : "Scraping…"}
-      </>
-    )
+    title = scraper.isPaused ? "Paused" : "Scraping…"
     line = `Page ${Math.min(scraper.currentPage, scraper.totalPages)} of ${scraper.totalPages}`
   } else if (!snapshotsLoaded || itemsLoading) {
-    headline = "Loading…"
+    title = "Loading…"
   } else if (!viewing) {
-    headline = "No prices yet"
+    title = "No prices yet"
     line = `Scrape to see this seller's ${gameName} prices.`
   } else if (!best) {
-    headline = "Nothing to show"
+    title = "Nothing to show"
     line = `This scrape has no ${gameName} listings.`
   } else {
-    headline = `${formatPpd(best.pricePerDiamond)} ${currency.perUnitLabel.toLowerCase()}`
-    line = `${formatDiamonds(best.diamonds)} for ${formatEuro(best.price)} · ${displayed.length} listings`
+    title = "Best price"
+    number = formatPpd(best.pricePerDiamond)
+    line = `${currency.perUnitLabel} · ${formatDiamonds(best.diamonds)} for ${formatEuro(best.price)}`
+    chip = viewingOlder ? (
+      <>
+        Showing {formatSnapshotShort(viewing.createdAt, viewing.label)} ·{" "}
+        <button type="button" className="text-primary" onClick={() => viewSnapshot(null)}>
+          Latest
+        </button>
+      </>
+    ) : (
+      `${displayed.length} listings · scraped ${formatRelative(viewing.createdAt, viewing.label)}`
+    )
   }
 
-  return (
-    <div className="pt-2 pb-8">
-      <ScreenTopBar back="/sellers" title={seller.name} />
-
-      {pills.length > 0 && (
-        <Pills
-          className="mt-3"
-          options={pills}
-          value={usingOther ? OTHER : gameId}
-          onChange={setGame}
+  const more = snapshots.length > 0 && (
+    <Group>
+      {snapshots.length >= 2 && (
+        <Row
+          label="Changes"
+          detail="Since the previous scrape"
+          to={`/seller/${sellerId}/compare?gameId=${gameId}`}
         />
       )}
+      <Row
+        label="Past scrapes"
+        value={String(snapshots.length)}
+        onClick={() => setHistoryDialog(true)}
+      />
+    </Group>
+  )
 
-      <div className="mt-8 space-y-1.5 text-center">
-        <p className="flex items-center justify-center gap-2.5 text-2xl leading-8 font-medium">
-          {headline}
-        </p>
-        {line && <p className="text-sm leading-5 text-muted-foreground">{line}</p>}
-        {!scraping && viewing && (
-          <p className="pt-1 text-xs leading-4 text-quiet">
-            {viewingOlder ? (
-              <>
-                Showing {formatSnapshotShort(viewing.createdAt, viewing.label)} ·{" "}
-                <button
-                  type="button"
-                  className="text-primary hover:underline"
-                  onClick={() => viewSnapshot(null)}
-                >
-                  Latest
-                </button>
-              </>
+  const links = (
+    <div
+      className="flex flex-wrap justify-center gap-2"
+      onMouseLeave={() => !busy && setConfirmRemove(false)}
+    >
+      <Button
+        variant="text"
+        size="sm"
+        render={<a href={sellerStoreUrl(sellerId)} target="_blank" rel="noopener noreferrer" />}
+      >
+        Open on Kaleoz
+      </Button>
+      {confirmRemove ? (
+        <Button variant="danger" size="sm" disabled={busy} onClick={() => void remove()}>
+          Remove {seller.name}
+        </Button>
+      ) : (
+        <Button
+          variant="quiet"
+          size="sm"
+          disabled={scraping}
+          onClick={() => setConfirmRemove(true)}
+        >
+          Remove seller
+        </Button>
+      )}
+    </div>
+  )
+
+  return (
+    <Screen
+      aside={
+        <>
+          <div className="pt-2 lg:pt-0">
+            <ScreenTopBar back="/sellers" title={seller.name} />
+          </div>
+
+          {pills.length > 0 && (
+            <Pills
+              className="mt-3"
+              options={pills}
+              value={usingOther ? OTHER : gameId}
+              onChange={setGame}
+            />
+          )}
+
+          <Hero
+            className="mt-8 lg:mt-auto"
+            title={title}
+            number={number}
+            gameId={gameId}
+            line={line}
+            chip={chip}
+            busy={scraping}
+          />
+
+          <div className="mt-7">
+            {scraping ? (
+              <Button variant="outline" size="lg" className="w-full" onClick={scraper.stop}>
+                Stop
+              </Button>
             ) : (
-              `Scraped ${formatRelative(viewing.createdAt, viewing.label)}`
+              <Button size="lg" className="w-full" onClick={() => void scraper.start()}>
+                Scrape now
+              </Button>
             )}
-          </p>
-        )}
-      </div>
+          </div>
 
-      <div className="mt-7">
-        {scraping ? (
-          <Button variant="outline" size="lg" className="w-full" onClick={scraper.stop}>
-            Stop
-          </Button>
-        ) : (
-          <Button size="lg" className="w-full" onClick={() => void scraper.start()}>
-            Scrape now
-          </Button>
-        )}
-      </div>
-
+          {more && <div className="mt-6 hidden lg:block">{more}</div>}
+          <div className="mt-auto hidden pt-8 lg:block">{links}</div>
+        </>
+      }
+    >
       {rows.length > 0 && (
-        <div className="mt-8">
+        <div className="mt-8 lg:mt-0">
           <PriceList rows={rows} gameId={gameId} title="Prices" />
         </div>
       )}
@@ -366,51 +432,8 @@ export function SellerPage() {
         </div>
       ) : null}
 
-      {snapshots.length > 0 && (
-        <div className="mt-6">
-          <Group>
-            {snapshots.length >= 2 && (
-              <Row
-                label="Changes"
-                detail="Since the previous scrape"
-                to={`/seller/${sellerId}/compare?gameId=${gameId}`}
-              />
-            )}
-            <Row
-              label="Past scrapes"
-              value={String(snapshots.length)}
-              onClick={() => setHistoryDialog(true)}
-            />
-          </Group>
-        </div>
-      )}
-
-      <div
-        className="mt-8 flex flex-wrap justify-center gap-2"
-        onMouseLeave={() => !busy && setConfirmRemove(false)}
-      >
-        <Button
-          variant="text"
-          size="sm"
-          render={<a href={sellerStoreUrl(sellerId)} target="_blank" rel="noopener noreferrer" />}
-        >
-          Open on Kaleoz
-        </Button>
-        {confirmRemove ? (
-          <Button variant="danger" size="sm" disabled={busy} onClick={() => void remove()}>
-            Remove {seller.name}
-          </Button>
-        ) : (
-          <Button
-            variant="quiet"
-            size="sm"
-            disabled={scraping}
-            onClick={() => setConfirmRemove(true)}
-          >
-            Remove seller
-          </Button>
-        )}
-      </div>
+      {more && <div className="mt-6 lg:hidden">{more}</div>}
+      <div className="py-8 lg:hidden">{links}</div>
 
       <OptionDialog
         open={gameDialog}
@@ -438,6 +461,6 @@ export function SellerPage() {
         onDelete={removeScrape}
         busy={busy}
       />
-    </div>
+    </Screen>
   )
 }

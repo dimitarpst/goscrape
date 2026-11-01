@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "react"
-import { ArrowUp, History, Mic, MicOff } from "lucide-react"
+import { ArrowUp, History, Mic, MicOff, Trash2 } from "lucide-react"
 import { ChatMessageContent } from "@/components/chat/ChatMessageContent"
+import { Group } from "@/components/Group"
 import { OptionDialog } from "@/components/OptionDialog"
+import { Row } from "@/components/Row"
+import { Screen } from "@/components/Screen"
 import { ScreenTopBar } from "@/components/ScreenTopBar"
 import { Spinner } from "@/components/Spinner"
 import { Button } from "@/components/ui/button"
@@ -29,6 +32,7 @@ export function AskPage() {
   } = useChat()
   const [input, setInput] = useState("")
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
 
@@ -54,28 +58,84 @@ export function AskPage() {
   }
 
   return (
-    <div className="flex h-svh flex-col pt-2">
-      <ScreenTopBar
-        back="/"
-        title="Ask"
-        trailing={
-          <>
-            <Button variant="quiet" size="sm" onClick={() => void startNewChat()}>
-              New chat
-            </Button>
-            <Button
-              variant="quiet"
-              size="icon-sm"
-              aria-label="Past chats"
-              onClick={() => setHistoryOpen(true)}
-            >
-              <History strokeWidth={1.75} />
-            </Button>
-          </>
-        }
-      />
-
-      <div ref={scrollRef} className="-mx-4 flex-1 overflow-y-auto px-4 py-4">
+    <Screen
+      fill
+      aside={
+        <>
+          <div className="pt-2 lg:pt-0">
+            <ScreenTopBar
+              back="/"
+              title="Ask"
+              trailing={
+                <>
+                  <Button variant="quiet" size="sm" onClick={() => void startNewChat()}>
+                    New chat
+                  </Button>
+                  <Button
+                    variant="quiet"
+                    size="icon-sm"
+                    aria-label="Past chats"
+                    className="lg:hidden"
+                    onClick={() => setHistoryOpen(true)}
+                  >
+                    <History strokeWidth={1.75} />
+                  </Button>
+                </>
+              }
+            />
+          </div>
+          <p className="mt-2 hidden text-sm text-muted-foreground lg:block">
+            The assistant can read your sellers, scrapes and prices.
+          </p>
+          <div
+            className="mt-6 hidden min-h-0 flex-1 overflow-y-auto lg:block"
+            onMouseLeave={() => setConfirmDelete(null)}
+          >
+            <Group title="Past chats">
+              {sessions.length === 0 ? (
+                <Row
+                  label={<span className="text-muted-foreground">No saved chats yet.</span>}
+                  trailing="none"
+                />
+              ) : (
+                sessions.map((session) => (
+                  <Row
+                    key={session.id}
+                    label={session.title}
+                    onClick={() => void loadSession(session.id)}
+                    className={cn(session.id === sessionId && "bg-surface-high/40")}
+                    trailing={
+                      confirmDelete === session.id ? (
+                        <Button
+                          variant="danger"
+                          size="sm"
+                          onClick={() => {
+                            setConfirmDelete(null)
+                            void removeSession(session.id)
+                          }}
+                        >
+                          Delete
+                        </Button>
+                      ) : (
+                        <Button
+                          variant="quiet"
+                          size="icon-sm"
+                          aria-label="Delete chat"
+                          onClick={() => setConfirmDelete(session.id)}
+                        >
+                          <Trash2 strokeWidth={1.75} />
+                        </Button>
+                      )
+                    }
+                  />
+                ))
+              )}
+            </Group>
+          </div>
+        </>
+      }
+    >
+      <div ref={scrollRef} className="-mx-4 min-h-0 flex-1 overflow-y-auto px-4 py-4 lg:mx-0 lg:px-0">
         {messages.length === 0 && !isLoading ? (
           <div className="flex h-full flex-col justify-end gap-2 pb-2">
             <p className="pb-2 text-sm text-muted-foreground">
@@ -134,7 +194,7 @@ export function AskPage() {
         )}
       </div>
 
-      <div className="pb-4">
+      <div className="pb-4 lg:pb-0">
         <div className="flex items-end gap-1 rounded-3xl bg-surface p-1.5 pl-2">
           {supported && (
             <Button
@@ -181,6 +241,6 @@ export function AskPage() {
         onDelete={removeSession}
         empty="No saved chats yet."
       />
-    </div>
+    </Screen>
   )
 }

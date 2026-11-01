@@ -30,8 +30,7 @@ function App() {
       <AccessProvider>
         <Gate>
           <ChatProvider>
-            <div className="mx-auto w-full max-w-lg px-4">
-              <Routes>
+            <Routes>
                 <Route path="/" element={<HomePage />} />
                 <Route path="/market" element={<HomePage />} />
                 <Route path="/sellers" element={<SellersPage />} />
@@ -40,8 +39,7 @@ function App() {
                 <Route path="/ask" element={<AskPage />} />
                 <Route path="/chat" element={<AskPage />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
-              </Routes>
-            </div>
+            </Routes>
           </ChatProvider>
         </Gate>
       </AccessProvider>

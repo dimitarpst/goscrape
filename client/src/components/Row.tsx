@@ -6,8 +6,10 @@ import { cn } from "@/lib/utils"
 interface RowProps {
   /** Main text on the left. */
   label: ReactNode
-  /** Smaller muted text under the label. */
+  /** Smaller muted text under the label. Hidden on wide screens when `middle` is given. */
   detail?: ReactNode
+  /** A middle column, shown only on wide screens. */
+  middle?: ReactNode
   /** Text on the right, aligned to the label. */
   value?: ReactNode
   /** Smaller muted text under the value. */
@@ -23,12 +25,13 @@ interface RowProps {
 }
 
 const base =
-  "flex w-full items-center gap-3 py-3 pr-3 pl-4 text-left transition-colors duration-150"
+  "flex w-full items-center gap-3 py-3 pr-3 pl-4 text-left transition-colors duration-150 lg:gap-4 lg:pr-4 lg:pl-5"
 
 /** One line of a Group: label and detail on the left, value on the right, then a chevron. */
 export function Row({
   label,
   detail,
+  middle,
   value,
   valueDetail,
   leading,
@@ -49,11 +52,19 @@ export function Row({
       <span className="min-w-0 flex-1">
         <span className="block truncate text-base leading-6">{label}</span>
         {detail !== undefined && detail !== null && (
-          <span className="block truncate text-sm leading-5 text-muted-foreground">
+          <span
+            className={cn(
+              "block truncate text-sm leading-5 text-muted-foreground",
+              middle !== undefined && "lg:hidden",
+            )}
+          >
             {detail}
           </span>
         )}
       </span>
+      {middle !== undefined && (
+        <span className="hidden min-w-0 flex-1 items-center gap-3 lg:flex">{middle}</span>
+      )}
       {(value !== undefined || valueDetail !== undefined) && (
         <span className="shrink-0 text-right">
           {value !== undefined && (

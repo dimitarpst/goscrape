@@ -63,10 +63,6 @@
     border-color: var(--line);
   }
 
-  html {
-    scrollbar-gutter: stable;
-  }
-
   body {
     @apply bg-background font-sans text-foreground antialiased;
     scrollbar-width: thin;

@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react"
 import { Link, useSearchParams } from "react-router-dom"
+import { Hero } from "@/components/Hero"
 import { Pills } from "@/components/Pills"
 import { PriceList, type PriceRowData } from "@/components/PriceList"
-import { Spinner } from "@/components/Spinner"
+import { Screen } from "@/components/Screen"
 import { Wordmark } from "@/components/Wordmark"
 import { Button } from "@/components/ui/button"
 import { useRegisterPageContext } from "@/context/ChatContext"
@@ -33,6 +34,19 @@ interface MarketResult {
   key: string
   data: CrossSellerResponse | null
   error: string | null
+}
+
+function FooterLinks({ className }: { className?: string }) {
+  return (
+    <div className={className}>
+      <Button variant="text" size="sm" render={<Link to="/sellers" />}>
+        Sellers
+      </Button>
+      <Button variant="text" size="sm" render={<Link to="/ask" />}>
+        Ask
+      </Button>
+    </div>
+  )
 }
 
 /** Home answers one question: who is cheapest right now. */
@@ -104,11 +118,23 @@ export function HomePage() {
           null
         const listing = sellerId ? row.bySeller[sellerId] : null
         if (!sellerId || !listing) return []
+        const spread = Number.parseFloat(row.spreadPct)
+        const runnerUp =
+          row.sellerCount >= 2 && row.worstSellerId && row.worstSellerId !== sellerId
+            ? names[row.worstSellerId]
+            : null
+        const edge =
+          runnerUp && Number.isFinite(spread) && spread > 0
+            ? `${spread.toFixed(1)}% less than ${runnerUp}`
+            : row.sellerCount === 1 && data.sellers.length > 1
+              ? "Only seller with this pack"
+              : undefined
         return [
           {
             key: row.matchKey,
             quantity: row.quantity,
-            detail: names[sellerId] ?? sellerId,
+            seller: names[sellerId] ?? sellerId,
+            edge,
             pricePerUnit: listing.pricePerUnit,
             price: listing.price,
             url: listing.listingUrl,
@@ -129,33 +155,32 @@ export function HomePage() {
     return formatRelative(newest.createdAt, newest.snapshotLabel)
   }, [data])
 
-  let headline: ReactNode
+  let title: ReactNode
+  let number: ReactNode | undefined
   let line: ReactNode = null
+  let chip: ReactNode = null
   if (scraping) {
-    headline = (
-      <>
-        <Spinner />
-        {batch.isPaused ? "Paused" : `Scraping ${batch.currentSellerName}…`}
-      </>
-    )
+    title = batch.isPaused ? "Paused" : `Scraping ${batch.currentSellerName}…`
     line =
       batch.sellerCount > 0
         ? `Seller ${batch.currentSellerIndex + 1} of ${batch.sellerCount} · page ${Math.min(batch.currentPage, batch.currentSellerTotalPages)} of ${batch.currentSellerTotalPages}`
         : "Getting ready…"
   } else if (loading && !data) {
-    headline = "Loading…"
+    title = "Loading…"
   } else if (error) {
-    headline = "Can't reach goscrape"
+    title = "Can't reach goscrape"
     line = error
   } else if (!sellersLoading && sellers.length === 0) {
-    headline = "No sellers yet"
+    title = "No sellers yet"
     line = "Add a seller to start comparing prices."
   } else if (!best) {
-    headline = "No prices yet"
+    title = "No prices yet"
     line = `Scrape your sellers to see ${gameName} prices.`
   } else {
-    headline = `${best.sellerName} is cheapest`
-    line = `${formatPpd(best.pricePerUnit)} ${currency.perUnitLabel.toLowerCase()} · ${formatDiamonds(best.quantity)} for ${formatEuro(best.price)}`
+    title = `${best.sellerName} is cheapest`
+    number = formatPpd(best.pricePerUnit)
+    line = `${currency.perUnitLabel} · ${formatDiamonds(best.quantity)} for ${formatEuro(best.price)}`
+    chip = `${data?.sellers.length ?? 0} sellers · updated ${updated}`
   }
 
   const scrapeAll = () => {
@@ -165,46 +190,57 @@ export function HomePage() {
   }
 
   return (
-    <div className="flex min-h-svh flex-col pt-8 pb-8">
-      <div className="flex justify-center">
-        <Wordmark />
-      </div>
+    <Screen
+      aside={
+        <>
+          <div className="flex justify-center pt-8 lg:justify-start lg:pt-0">
+            <Wordmark />
+          </div>
 
-      <Pills className="mt-7 justify-center" options={GAMES} value={gameId} onChange={setGame} />
+          <Pills
+            className="mt-7 justify-center lg:justify-start"
+            options={GAMES}
+            value={gameId}
+            onChange={setGame}
+          />
 
-      <div className="mt-9 space-y-1.5 text-center">
-        <p className="flex items-center justify-center gap-2.5 text-2xl leading-8 font-medium">
-          {headline}
-        </p>
-        {line && <p className="text-sm leading-5 text-muted-foreground">{line}</p>}
-        {!scraping && updated && (
-          <p className="pt-1 text-xs leading-4 text-quiet">Updated {updated}</p>
-        )}
-      </div>
+          <Hero
+            className="mt-9 lg:mt-auto"
+            title={title}
+            number={number}
+            gameId={gameId}
+            line={line}
+            chip={chip}
+            busy={scraping}
+          />
 
-      <div className="mt-7">
-        {scraping ? (
-          <Button variant="outline" size="lg" className="w-full" onClick={batch.stop}>
-            Stop
-          </Button>
-        ) : !sellersLoading && sellers.length === 0 ? (
-          <Button size="lg" className="w-full" render={<Link to="/sellers" />}>
-            Add a seller
-          </Button>
-        ) : (
-          <Button
-            size="lg"
-            className="w-full"
-            onClick={scrapeAll}
-            disabled={sellersLoading || (loading && !data)}
-          >
-            Scrape now
-          </Button>
-        )}
-      </div>
+          <div className="mt-7">
+            {scraping ? (
+              <Button variant="outline" size="lg" className="w-full" onClick={batch.stop}>
+                Stop
+              </Button>
+            ) : !sellersLoading && sellers.length === 0 ? (
+              <Button size="lg" className="w-full" render={<Link to="/sellers" />}>
+                Add a seller
+              </Button>
+            ) : (
+              <Button
+                size="lg"
+                className="w-full"
+                onClick={scrapeAll}
+                disabled={sellersLoading || (loading && !data)}
+              >
+                Scrape now
+              </Button>
+            )}
+          </div>
 
+          <FooterLinks className="mt-auto hidden justify-center gap-2 pt-8 lg:flex" />
+        </>
+      }
+    >
       {rows.length > 0 && (
-        <div className="mt-8">
+        <div className="mt-8 lg:mt-0">
           <PriceList rows={rows} gameId={gameId} title="Cheapest by pack" />
         </div>
       )}
@@ -221,14 +257,7 @@ export function HomePage() {
         </div>
       )}
 
-      <div className="mt-auto flex justify-center gap-2 pt-8">
-        <Button variant="text" size="sm" render={<Link to="/sellers" />}>
-          Sellers
-        </Button>
-        <Button variant="text" size="sm" render={<Link to="/ask" />}>
-          Ask
-        </Button>
-      </div>
-    </div>
+      <FooterLinks className="flex justify-center gap-2 py-8 lg:hidden" />
+    </Screen>
   )
 }
