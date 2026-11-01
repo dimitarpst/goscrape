@@ -313,9 +313,9 @@ export function SellerPage() {
     title = "Nothing to show"
     line = `This scrape has no ${gameName} listings.`
   } else {
-    title = formatPpd(best.pricePerDiamond)
-    status = currency.perUnitLabel
-    line = `Best price · ${formatDiamonds(best.diamonds)} ${currency.quantityPlural} for ${formatEuro(best.price)}`
+    title = `${formatDiamonds(best.diamonds)} ${currency.quantityPlural}`
+    status = formatEuro(best.price)
+    line = `Best value · ${formatPpd(best.pricePerDiamond)} ${currency.perUnitLabel.toLowerCase()}`
     chip = viewingOlder
       ? {
           value: formatSnapshotShort(viewing.createdAt, viewing.label),

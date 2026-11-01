@@ -6,15 +6,21 @@ import { cn } from "@/lib/utils"
 export interface SellerTileData {
   sellerId: string
   name: string
-  /** The big line under the name, e.g. the best price per unit. */
+  /** The line that matters, e.g. the best price per unit. */
   value?: ReactNode
-  /** Small print, e.g. "wins 9 of 13" or "2 h ago". */
+  /** What that price buys, e.g. "1,050 diamonds for €15.08". */
   note?: ReactNode
+  /** Small print, e.g. "13 listings · 2 h ago". */
+  meta?: ReactNode
   to: string
   highlight?: boolean
 }
 
-/** Sellers as tiles in a flowing row, like gobrick's app tiles: a big avatar, the name, two facts. */
+/**
+ * Sellers as tiles that grow to share the card's width: a big avatar, the
+ * name, the price that matters and what it buys. Three sellers get three
+ * big tiles, not three small ones.
+ */
 export function SellerTiles({
   tiles,
   trailing,
@@ -26,19 +32,26 @@ export function SellerTiles({
   className?: string
 }) {
   return (
-    <div className={cn("flex flex-wrap gap-2", className)}>
+    <div
+      className={cn(
+        "grid grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))] gap-2 lg:grid-cols-[repeat(auto-fit,minmax(13rem,1fr))]",
+        className,
+      )}
+    >
       {tiles.map((tile) => (
         <Link
           key={tile.sellerId}
           to={tile.to}
-          className="flex w-36 flex-col items-center gap-2 rounded-2xl px-2 py-3 text-center transition-colors hover:bg-foreground/8"
+          className="flex flex-col items-center gap-1 rounded-2xl px-3 py-4 text-center transition-colors hover:bg-foreground/8 lg:py-6"
         >
-          <Avatar name={tile.name} className="size-12 text-lg" />
-          <span className="w-full truncate text-sm leading-5 font-medium">{tile.name}</span>
+          <Avatar name={tile.name} className="mb-2 size-14 text-xl lg:size-16 lg:text-2xl" />
+          <span className="w-full truncate text-base leading-6 font-medium lg:text-lg lg:leading-7">
+            {tile.name}
+          </span>
           {tile.value !== undefined && (
             <span
               className={cn(
-                "tabular -mt-1 text-sm leading-5",
+                "tabular text-sm leading-5 lg:text-base lg:leading-6",
                 tile.highlight ? "text-primary" : "text-foreground",
               )}
             >
@@ -46,9 +59,12 @@ export function SellerTiles({
             </span>
           )}
           {tile.note !== undefined && (
-            <span className="-mt-1 w-full truncate text-xs leading-4 text-muted-foreground">
+            <span className="w-full truncate text-xs leading-4 text-muted-foreground lg:text-sm lg:leading-5">
               {tile.note}
             </span>
+          )}
+          {tile.meta !== undefined && (
+            <span className="w-full truncate text-xs leading-4 text-quiet">{tile.meta}</span>
           )}
         </Link>
       ))}

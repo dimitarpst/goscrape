@@ -26,7 +26,7 @@ export function Group({
     >
       {(title || action) && (
         <div className="flex shrink-0 items-center justify-between gap-3 pb-3">
-          {title ? <h2 className="text-lg leading-7 font-medium">{title}</h2> : <span />}
+          {title ? <h2 className="text-lg leading-7 font-medium lg:text-xl">{title}</h2> : <span />}
           {action}
         </div>
       )}

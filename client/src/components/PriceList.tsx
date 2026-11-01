@@ -15,21 +15,28 @@ export interface PriceRowData {
   seller?: string
   /** The listing's own title, or any other small print. */
   detail?: string
-  /** How this beats the next seller, e.g. "3.4% less than Mooncell". */
+  /** How this beats the next seller, e.g. "3.4% cheaper than Mooncell". */
   edge?: string
   /** What the other sellers charge for the same pack, cheapest first. */
-  others?: { name: string; pricePerUnit: string }[]
+  others?: { name: string; price: string }[]
   pricePerUnit: string
+  /** What you pay at checkout, fee included. */
   price: string
   url?: string | null
-  /** The single cheapest per unit in the list. Only it gets the accent. */
+  /** The single best value in the list. Only it gets the accent. */
   best?: boolean
 }
 
+const COLS = {
+  pack: "min-w-0 flex-1 lg:w-44 lg:flex-none",
+  seller: "hidden min-w-0 flex-[1.4] lg:flex",
+  others: "hidden min-w-0 flex-1 lg:flex",
+  price: "shrink-0 text-right lg:w-44",
+}
+
 /**
- * One row per pack. On a phone: artwork, quantity and a line of small print,
- * price per unit and total on the right. On wide screens the row spreads into
- * columns: quantity, seller, what the others charge, price.
+ * One row per pack. The pack size and the price you pay lead; the price per
+ * unit is small print. On wide screens the row spreads into labelled columns.
  */
 export function PriceList({
   rows,
@@ -47,28 +54,39 @@ export function PriceList({
   className?: string
 }) {
   const currency = getGameCurrencyLabels(gameId)
+  const unit = currency.perUnitLabel.toLowerCase()
   const hasSellers = rows.some((row) => row.seller)
   const hasOthers = rows.some((row) => row.others && row.others.length > 0)
+  const hasDetail = !hasSellers && rows.some((row) => row.detail)
 
   return (
     <Group title={title} action={action} scroll={scroll} className={className}>
+      <div className="hidden items-center gap-4 px-3 pb-2 text-xs font-medium tracking-wide text-quiet uppercase lg:flex">
+        <span className="w-12 shrink-0" />
+        <span className={COLS.pack}>Pack</span>
+        {hasSellers && <span className={COLS.seller}>Cheapest at</span>}
+        {hasDetail && <span className={COLS.others}>Listing</span>}
+        {hasOthers && <span className={COLS.others}>Elsewhere</span>}
+        <span className={COLS.price}>You pay</span>
+        <span className="w-5 shrink-0" />
+      </div>
+
       {rows.map((row) => {
-        const shortEdge = row.edge?.split(" than ")[0]
-        const small = [row.seller, shortEdge ?? row.detail].filter(Boolean).join(" · ")
+        const small = row.seller ?? row.detail
         const Tag = row.url ? "a" : "div"
         return (
           <Tag
             key={row.key}
             {...(row.url ? { href: row.url, target: "_blank", rel: "noopener noreferrer" } : {})}
             className={cn(
-              "flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors duration-150 lg:gap-4",
+              "flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors duration-150 lg:gap-4 lg:py-3",
               row.url && "hover:bg-foreground/8",
             )}
           >
-            <Thumb src={row.imageUrl} gameId={gameId} />
+            <Thumb src={row.imageUrl} gameId={gameId} className="lg:size-12" />
 
-            <span className="min-w-0 flex-1 lg:w-36 lg:flex-none">
-              <span className="block truncate text-base leading-6">
+            <span className={COLS.pack}>
+              <span className="block truncate text-base leading-6 lg:text-lg lg:leading-7">
                 <span className="font-medium">{formatDiamonds(row.quantity)}</span>{" "}
                 <span className="text-sm text-muted-foreground">{currency.quantityPlural}</span>
               </span>
@@ -80,10 +98,10 @@ export function PriceList({
             </span>
 
             {hasSellers && (
-              <span className="hidden min-w-0 flex-1 items-center gap-3 lg:flex">
+              <span className={cn(COLS.seller, "items-center gap-3")}>
                 {row.seller && (
                   <>
-                    <Avatar name={row.seller} />
+                    <Avatar name={row.seller} className="size-9" />
                     <span className="min-w-0">
                       <span className="block truncate text-base leading-6">{row.seller}</span>
                       {row.edge && (
@@ -97,44 +115,48 @@ export function PriceList({
               </span>
             )}
 
-            {!hasSellers && row.detail && (
-              <span className="hidden min-w-0 flex-1 truncate text-sm text-muted-foreground lg:block">
+            {hasDetail && (
+              <span className={cn(COLS.others, "truncate text-sm leading-5 text-muted-foreground")}>
                 {row.detail}
               </span>
             )}
 
             {hasOthers && (
-              <span className="hidden min-w-0 flex-1 flex-col lg:flex">
+              <span className={cn(COLS.others, "flex-col")}>
                 {(row.others ?? []).slice(0, 2).map((other) => (
                   <span
                     key={other.name}
                     className="tabular flex justify-between gap-3 text-sm leading-5 text-muted-foreground"
                   >
                     <span className="truncate">{other.name}</span>
-                    <span>{formatPpd(other.pricePerUnit)}</span>
+                    <span>{formatEuro(other.price)}</span>
                   </span>
                 ))}
                 {(row.others ?? []).length === 0 && (
-                  <span className="text-sm leading-5 text-quiet">No one else has this pack</span>
+                  <span className="text-sm leading-5 text-quiet">Only here</span>
                 )}
               </span>
             )}
 
-            <span className="shrink-0 text-right">
+            <span className={COLS.price}>
+              <span className="tabular block text-base leading-6 font-medium lg:text-lg lg:leading-7">
+                {formatEuro(row.price)}
+              </span>
               <span
                 className={cn(
-                  "tabular block text-base leading-6 font-medium",
-                  row.best && "text-primary",
+                  "tabular block text-xs leading-4 lg:text-sm lg:leading-5",
+                  row.best ? "text-primary" : "text-muted-foreground",
                 )}
               >
-                {formatPpd(row.pricePerUnit)}
-              </span>
-              <span className="tabular block text-sm leading-5 text-muted-foreground">
-                {formatEuro(row.price)}
+                {formatPpd(row.pricePerUnit)} {unit}
               </span>
             </span>
 
-            {row.url && <ArrowUpRight className="size-5 shrink-0 text-quiet" strokeWidth={1.75} />}
+            {row.url ? (
+              <ArrowUpRight className="size-5 shrink-0 text-quiet" strokeWidth={1.75} />
+            ) : (
+              <span className="hidden w-5 shrink-0 lg:block" />
+            )}
           </Tag>
         )
       })}

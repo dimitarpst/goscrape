@@ -9,7 +9,8 @@ import { SellerTiles, type SellerTileData } from "@/components/SellerTiles"
 import { useSellers } from "@/hooks/useSellers"
 import { fetchCrossCompare } from "@/lib/api"
 import { formatRelative } from "@/lib/datetime"
-import { formatPpd } from "@/lib/format"
+import { formatDiamonds, formatEuro, formatPpd } from "@/lib/format"
+import { getGameCurrencyLabels } from "@/lib/gameConfig"
 import { sellerStandings } from "@/lib/market"
 import { parseSellerId } from "@/lib/sellers"
 import { DEFAULT_GAME_ID, type CrossSellerResponse } from "@/types"
@@ -30,6 +31,8 @@ export function SellersPage() {
   }, [sellers.length])
 
   const bestId = market?.summary.bestOverall?.sellerId ?? null
+  const currency = getGameCurrencyLabels(DEFAULT_GAME_ID)
+  const unit = currency.perUnitLabel.toLowerCase()
 
   const tiles = useMemo<SellerTileData[]>(() => {
     const standings = market ? sellerStandings(market) : []
@@ -38,15 +41,20 @@ export function SellersPage() {
       return {
         sellerId: seller.sellerId,
         name: seller.name,
-        value: standing?.bestPerUnit ? formatPpd(standing.bestPerUnit) : "Not scraped yet",
-        note: standing
-          ? `${standing.itemCount} listings · ${formatRelative(standing.createdAt, standing.snapshotLabel)}`
+        value: standing?.best
+          ? `${formatPpd(standing.best.pricePerUnit)} ${unit}`
+          : "Not scraped yet",
+        note: standing?.best
+          ? `${formatDiamonds(standing.best.quantity)} ${currency.quantityPlural} for ${formatEuro(standing.best.price)}`
           : "Open to scrape",
+        meta: standing
+          ? `${standing.itemCount} listings · ${formatRelative(standing.createdAt, standing.snapshotLabel)}`
+          : undefined,
         to: `/seller/${seller.sellerId}`,
         highlight: seller.sellerId === bestId,
       }
     })
-  }, [bestId, market, sellers])
+  }, [bestId, currency.quantityPlural, market, sellers, unit])
 
   const count = sellers.length
 
@@ -61,7 +69,6 @@ export function SellersPage() {
             className="mt-10 lg:my-auto"
             gameId={DEFAULT_GAME_ID}
             title={loading ? "Loading…" : `${count} ${count === 1 ? "seller" : "sellers"}`}
-            status={count > 0 ? "Best price per diamond" : null}
             line={
               count === 0 && !loading
                 ? "Paste a Kaleoz store link to follow a seller."
@@ -76,7 +83,7 @@ export function SellersPage() {
           tiles={tiles}
           className="px-1"
           trailing={
-            <div className="flex w-36 items-center justify-center py-3">
+            <div className="flex items-center justify-center py-4">
               <InlineAdd
                 label="Add seller"
                 placeholder="Kaleoz store link or seller ID"

@@ -130,13 +130,17 @@ export function HomePage() {
             : null
         const edge =
           runnerUp && Number.isFinite(spread) && spread > 0
-            ? `${spread.toFixed(1)}% less than ${runnerUp}`
+            ? `${spread.toFixed(1)}% cheaper than ${runnerUp}`
             : row.sellerCount === 1 && data.sellers.length > 1
               ? "Only seller with this pack"
               : undefined
         const others = Object.entries(row.bySeller)
           .filter(([id, other]) => id !== sellerId && other)
-          .map(([id, other]) => ({ name: names[id] ?? id, pricePerUnit: other!.pricePerUnit }))
+          .map(([id, other]) => ({
+            name: names[id] ?? id,
+            price: other!.price,
+            pricePerUnit: other!.pricePerUnit,
+          }))
           .sort((a, b) => parsePpd(a.pricePerUnit) - parsePpd(b.pricePerUnit))
         return [
           {
@@ -162,8 +166,11 @@ export function HomePage() {
     return sellerStandings(data).map((seller) => ({
       sellerId: seller.sellerId,
       name: seller.name,
-      value: seller.bestPerUnit ? formatPpd(seller.bestPerUnit) : "No prices",
-      note: `wins ${seller.wins} of ${packs} packs`,
+      value: seller.best ? `${formatPpd(seller.best.pricePerUnit)} ${currency.perUnitLabel.toLowerCase()}` : "No prices",
+      note: seller.best
+        ? `${formatDiamonds(seller.best.quantity)} ${currency.quantityPlural} for ${formatEuro(seller.best.price)}`
+        : undefined,
+      meta: `wins ${seller.wins} of ${packs} packs`,
       to: `/seller/${seller.sellerId}?gameId=${gameId}`,
       highlight: seller.sellerId === bestSellerId,
     }))

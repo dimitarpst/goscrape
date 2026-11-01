@@ -18,7 +18,7 @@ import {
   parseChangePercent,
 } from "@/lib/comparison"
 import { formatRelative, formatSnapshotShort, snapshotSortTime } from "@/lib/datetime"
-import { formatDiamonds, formatPpd, parseQuantity } from "@/lib/format"
+import { formatDiamonds, formatEuro, parseQuantity } from "@/lib/format"
 import { getGameCurrencyLabels, isMobileLegendsGame, resolveGameName } from "@/lib/gameConfig"
 import { filterGlobalItems } from "@/lib/regionFilters"
 import { DEFAULT_GAME_ID, type ComparisonRow } from "@/types"
@@ -143,11 +143,12 @@ export function ChangesPage() {
     detail: formatRelative(entry.createdAt, entry.label),
   }))
 
+  const back = `/seller/${sellerId}?gameId=${gameId}`
+  const tooFew = loaded && snapshots.length < 2
+
   const find = (id: string) => snapshots.find((entry) => String(entry.id) === id)
   const thenSnapshot = find(thenId)
   const nowSnapshot = find(nowId)
-  const back = `/seller/${sellerId}?gameId=${gameId}`
-  const tooFew = loaded && snapshots.length < 2
 
   const avg = summary.avgPpdChange
   const hasRows = !comparing && rows.length > 0 && avg !== null
@@ -169,7 +170,7 @@ export function ChangesPage() {
   const heroLine = tooFew
     ? `Scrape ${seller?.name ?? "this seller"} twice to see what changed.`
     : rows.length > 0
-      ? `${currency.perUnitLabel} on average · ${rows.length} packs`
+      ? `${currency.perUnitLabel} on average · ${rows.length} packs since ${thenSnapshot ? formatSnapshotShort(thenSnapshot.createdAt, thenSnapshot.label) : "then"}`
       : comparing
         ? null
         : "These two scrapes share no pack sizes."
@@ -245,6 +246,12 @@ export function ChangesPage() {
       {rows.length > 0 && (
         <div className="mt-6 flex flex-col pb-8 lg:mt-0 lg:min-h-0 lg:flex-1 lg:pb-0">
           <Group title="By pack" scroll>
+            <div className="hidden items-center gap-4 px-3 pb-2 text-xs font-medium tracking-wide text-quiet uppercase lg:flex">
+              <span className="w-10 shrink-0" />
+              <span className="flex-1">Pack</span>
+              <span className="flex-1">Listing</span>
+              <span className="w-44 text-right">You pay now</span>
+            </div>
             {shown.length === 0 ? (
               <Row
                 label={<span className="text-muted-foreground">Nothing in this group.</span>}
@@ -270,23 +277,23 @@ export function ChangesPage() {
                     key={`${row.itemName}-${index}`}
                     leading={<Thumb gameId={gameId} />}
                     label={
-                      <>
-                        {formatDiamonds(row.snapshot2Diamonds)}{" "}
+                      <span className="lg:text-lg">
+                        <span className="font-medium">{formatDiamonds(row.snapshot2Diamonds)}</span>{" "}
                         <span className="text-sm text-muted-foreground">
                           {currency.quantityPlural}
                         </span>
-                      </>
+                      </span>
                     }
                     detail={row.itemName}
                     middle={
                       <span className="truncate text-sm text-muted-foreground">{row.itemName}</span>
                     }
-                    value={formatPpd(row.snapshot2PPD)}
+                    value={<span className="lg:text-lg">{formatEuro(row.snapshot2Price)}</span>}
                     valueDetail={
                       <>
                         <span className={cn("font-medium", tone)}>{label}</span>
                         {change !== null && change !== 0 && (
-                          <> · was {formatPpd(row.snapshot1PPD)}</>
+                          <> · was {formatEuro(row.snapshot1Price)}</>
                         )}
                       </>
                     }
