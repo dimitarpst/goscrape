@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react"
 import { Link, useSearchParams } from "react-router-dom"
-import { Hero } from "@/components/Hero"
+import { Hero, type HeroChip } from "@/components/Hero"
 import { Pills } from "@/components/Pills"
 import { PriceList, type PriceRowData } from "@/components/PriceList"
 import { Screen } from "@/components/Screen"
@@ -133,6 +133,7 @@ export function HomePage() {
           {
             key: row.matchKey,
             quantity: row.quantity,
+            imageUrl: listing.imageUrl ?? row.imageUrl,
             seller: names[sellerId] ?? sellerId,
             edge,
             pricePerUnit: listing.pricePerUnit,
@@ -156,11 +157,12 @@ export function HomePage() {
   }, [data])
 
   let title: ReactNode
-  let number: ReactNode | undefined
+  let status: ReactNode = null
   let line: ReactNode = null
-  let chip: ReactNode = null
+  let chip: HeroChip | null = null
   if (scraping) {
-    title = batch.isPaused ? "Paused" : `Scraping ${batch.currentSellerName}…`
+    title = batch.isPaused ? "Paused" : "Scraping…"
+    status = batch.currentSellerName || null
     line =
       batch.sellerCount > 0
         ? `Seller ${batch.currentSellerIndex + 1} of ${batch.sellerCount} · page ${Math.min(batch.currentPage, batch.currentSellerTotalPages)} of ${batch.currentSellerTotalPages}`
@@ -177,10 +179,13 @@ export function HomePage() {
     title = "No prices yet"
     line = `Scrape your sellers to see ${gameName} prices.`
   } else {
-    title = `${best.sellerName} is cheapest`
-    number = formatPpd(best.pricePerUnit)
-    line = `${currency.perUnitLabel} · ${formatDiamonds(best.quantity)} for ${formatEuro(best.price)}`
-    chip = `${data?.sellers.length ?? 0} sellers · updated ${updated}`
+    title = best.sellerName
+    status = `${formatPpd(best.pricePerUnit)} ${currency.perUnitLabel.toLowerCase()}`
+    line = `Cheapest right now · ${formatDiamonds(best.quantity)} ${currency.quantityPlural} for ${formatEuro(best.price)}`
+    chip = {
+      value: `${data?.sellers.length ?? 0} sellers`,
+      label: `updated ${updated}`,
+    }
   }
 
   const scrapeAll = () => {
@@ -205,16 +210,16 @@ export function HomePage() {
           />
 
           <Hero
-            className="mt-9 lg:mt-auto"
-            title={title}
-            number={number}
+            className="mt-10 lg:mt-auto"
             gameId={gameId}
+            title={title}
+            status={status}
             line={line}
             chip={chip}
             busy={scraping}
           />
 
-          <div className="mt-7">
+          <div className="mt-8">
             {scraping ? (
               <Button variant="outline" size="lg" className="w-full" onClick={batch.stop}>
                 Stop

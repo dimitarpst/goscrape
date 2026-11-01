@@ -1,7 +1,7 @@
 import type { ReactNode } from "react"
 import { cn } from "@/lib/utils"
 
-/** A small muted heading over one rounded, borderless block of rows. */
+/** A card with its title inside, like gobrick's "Blocked apps". Rows go in the body. */
 export function Group({
   title,
   action,
@@ -14,18 +14,14 @@ export function Group({
   className?: string
 }) {
   return (
-    <section className={cn("w-full", className)}>
+    <section className={cn("w-full rounded-3xl bg-surface p-5", className)}>
       {(title || action) && (
-        <div className="flex items-end justify-between gap-3 pb-2 pl-4 pr-1">
-          {title ? (
-            <p className="text-sm font-medium text-muted-foreground">{title}</p>
-          ) : (
-            <span />
-          )}
+        <div className="flex items-center justify-between gap-3 pb-3">
+          {title ? <h2 className="text-lg leading-7 font-medium">{title}</h2> : <span />}
           {action}
         </div>
       )}
-      <div className="overflow-hidden rounded-xl bg-surface py-1">{children}</div>
+      <div className="-mx-2">{children}</div>
     </section>
   )
 }

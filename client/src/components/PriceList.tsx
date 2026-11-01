@@ -1,14 +1,15 @@
 import type { ReactNode } from "react"
 import { Avatar } from "@/components/Avatar"
-import { CurrencyIcon } from "@/components/CurrencyIcon"
 import { Group } from "@/components/Group"
 import { Row } from "@/components/Row"
+import { Thumb } from "@/components/Thumb"
 import { formatDiamonds, formatEuro, formatPpd } from "@/lib/format"
 import { getGameCurrencyLabels } from "@/lib/gameConfig"
 
 export interface PriceRowData {
   key: string
   quantity: string
+  imageUrl?: string | null
   /** Who sells it. Shown with a letter avatar. */
   seller?: string
   /** The listing's own title, or any other small print. */
@@ -22,7 +23,7 @@ export interface PriceRowData {
   best?: boolean
 }
 
-/** One row per pack: quantity on the left, price per unit and total on the right. Tap opens Kaleoz. */
+/** One row per pack: artwork and quantity on the left, price per unit and total on the right. Tap opens Kaleoz. */
 export function PriceList({
   rows,
   gameId,
@@ -43,10 +44,10 @@ export function PriceList({
         return (
           <Row
             key={row.key}
-            leading={<CurrencyIcon gameId={gameId} size="md" />}
+            leading={<Thumb src={row.imageUrl} gameId={gameId} />}
             label={
               <>
-                {formatDiamonds(row.quantity)}{" "}
+                <span className="font-medium">{formatDiamonds(row.quantity)}</span>{" "}
                 <span className="text-sm text-muted-foreground">{currency.quantityPlural}</span>
               </>
             }

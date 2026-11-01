@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react"
 import { Link, useParams, useSearchParams } from "react-router-dom"
-import { CurrencyIcon } from "@/components/CurrencyIcon"
+import { Thumb } from "@/components/Thumb"
 import { Group } from "@/components/Group"
-import { Hero } from "@/components/Hero"
+import { Hero, type HeroChip } from "@/components/Hero"
 import { OptionDialog, type DialogOption } from "@/components/OptionDialog"
 import { Pills } from "@/components/Pills"
 import { Row } from "@/components/Row"
@@ -150,29 +150,35 @@ export function ChangesPage() {
   const tooFew = loaded && snapshots.length < 2
 
   const avg = summary.avgPpdChange
+  const hasRows = !comparing && rows.length > 0 && avg !== null
   const heroTitle = comparing
     ? "Comparing…"
     : tooFew
-      ? "Nothing to compare yet"
+      ? "Nothing yet"
       : rows.length === 0
-        ? "No matching packs"
-        : avg !== null && avg < 0
-          ? "Cheaper than before"
-          : avg !== null && avg > 0
-            ? "Pricier than before"
-            : "About the same"
-  const heroNumber =
-    !comparing && rows.length > 0 && avg !== null
-      ? `${avg > 0 ? "+" : avg < 0 ? "−" : ""}${Math.abs(avg).toFixed(1)}%`
-      : undefined
+        ? "No matches"
+        : `${avg !== null && avg > 0 ? "+" : avg !== null && avg < 0 ? "−" : ""}${Math.abs(avg ?? 0).toFixed(1)}%`
+  const heroStatus = hasRows
+    ? avg < 0
+      ? "Cheaper than before"
+      : avg > 0
+        ? "Pricier than before"
+        : "About the same"
+    : null
+  const heroTone = hasRows && avg > 0 ? "error" : hasRows && avg === 0 ? "muted" : "primary"
   const heroLine = tooFew
     ? `Scrape ${seller?.name ?? "this seller"} twice to see what changed.`
     : rows.length > 0
       ? `${currency.perUnitLabel} on average · ${rows.length} packs`
-      : null
-  const heroChip =
+      : comparing
+        ? null
+        : "These two scrapes share no pack sizes."
+  const heroChip: HeroChip | null =
     rows.length > 0
-      ? `${summary.ppdImproved} cheaper · ${summary.ppdWorse} pricier · ${summary.ppdSame} same`
+      ? {
+          value: `${summary.ppdImproved} cheaper`,
+          label: `${summary.ppdWorse} pricier · ${summary.ppdSame} same`,
+        }
       : null
 
   const pickers = !tooFew && (
@@ -208,9 +214,11 @@ export function ChangesPage() {
           {pickers && <div className="mt-3">{pickers}</div>}
           {!loading && (
             <Hero
-              className="mt-8 lg:mt-auto"
+              className="mt-10 lg:mt-auto"
+              gameId={gameId}
               title={heroTitle}
-              number={heroNumber}
+              status={heroStatus}
+              tone={heroTone}
               line={heroLine}
               chip={heroChip}
               busy={comparing}
@@ -236,7 +244,7 @@ export function ChangesPage() {
     >
       {rows.length > 0 && (
         <div className="mt-6 pb-8 lg:mt-0">
-          <Group>
+          <Group title="By pack">
             {shown.length === 0 ? (
               <Row
                 label={<span className="text-muted-foreground">Nothing in this group.</span>}
@@ -260,7 +268,7 @@ export function ChangesPage() {
                 return (
                   <Row
                     key={`${row.itemName}-${index}`}
-                    leading={<CurrencyIcon gameId={gameId} size="md" />}
+                    leading={<Thumb gameId={gameId} />}
                     label={
                       <>
                         {formatDiamonds(row.snapshot2Diamonds)}{" "}

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { toast } from "sonner"
 import { Group } from "@/components/Group"
-import { Hero } from "@/components/Hero"
+import { Hero, type HeroChip } from "@/components/Hero"
 import { OptionDialog } from "@/components/OptionDialog"
 import { Pills, type PillOption } from "@/components/Pills"
 import { PriceList, type PriceRowData } from "@/components/PriceList"
@@ -251,6 +251,7 @@ export function SellerPage() {
       displayed.map((item, index) => ({
         key: `${item.itemName}-${item.page}-${index}`,
         quantity: item.diamonds,
+        imageUrl: item.imageUrl,
         detail: item.itemName,
         pricePerUnit: item.pricePerDiamond,
         price: item.price,
@@ -294,9 +295,9 @@ export function SellerPage() {
   }
 
   let title: ReactNode
-  let number: ReactNode | undefined
+  let status: ReactNode = null
   let line: ReactNode = null
-  let chip: ReactNode = null
+  let chip: HeroChip | null = null
   if (scraping) {
     title = scraper.isPaused ? "Paused" : "Scraping…"
     line = `Page ${Math.min(scraper.currentPage, scraper.totalPages)} of ${scraper.totalPages}`
@@ -309,19 +310,22 @@ export function SellerPage() {
     title = "Nothing to show"
     line = `This scrape has no ${gameName} listings.`
   } else {
-    title = "Best price"
-    number = formatPpd(best.pricePerDiamond)
-    line = `${currency.perUnitLabel} · ${formatDiamonds(best.diamonds)} for ${formatEuro(best.price)}`
-    chip = viewingOlder ? (
-      <>
-        Showing {formatSnapshotShort(viewing.createdAt, viewing.label)} ·{" "}
-        <button type="button" className="text-primary" onClick={() => viewSnapshot(null)}>
-          Latest
-        </button>
-      </>
-    ) : (
-      `${displayed.length} listings · scraped ${formatRelative(viewing.createdAt, viewing.label)}`
-    )
+    title = formatPpd(best.pricePerDiamond)
+    status = currency.perUnitLabel
+    line = `Best price · ${formatDiamonds(best.diamonds)} ${currency.quantityPlural} for ${formatEuro(best.price)}`
+    chip = viewingOlder
+      ? {
+          value: formatSnapshotShort(viewing.createdAt, viewing.label),
+          label: (
+            <button type="button" className="text-primary" onClick={() => viewSnapshot(null)}>
+              Back to latest
+            </button>
+          ),
+        }
+      : {
+          value: `${displayed.length} listings`,
+          label: `scraped ${formatRelative(viewing.createdAt, viewing.label)}`,
+        }
   }
 
   const more = snapshots.length > 0 && (
@@ -388,10 +392,10 @@ export function SellerPage() {
           )}
 
           <Hero
-            className="mt-8 lg:mt-auto"
-            title={title}
-            number={number}
+            className="mt-10 lg:mt-auto"
             gameId={gameId}
+            title={title}
+            status={status}
             line={line}
             chip={chip}
             busy={scraping}

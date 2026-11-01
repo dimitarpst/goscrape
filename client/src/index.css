@@ -3,10 +3,11 @@
 /*
  * goscrape's look follows the govrse apps (gocast, gobrick): one dark palette,
  * Roboto, flat surfaces separated by tone and space, big radii and pill
- * buttons. Mint is the only accent and it is used sparingly.
+ * buttons. Gold is the only accent, for the one price that matters.
  */
 @theme inline {
   --font-sans: "Roboto", ui-sans-serif, system-ui, sans-serif;
+  --font-brand: "Fredoka", "Roboto", ui-sans-serif, system-ui, sans-serif;
   --font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
 
   --radius-sm: 8px;
@@ -53,8 +54,8 @@
   --muted-foreground: #9aa3b5;
   --quiet: #7e8798;
   --line: #2a3142;
-  --primary: #5ee2b0;
-  --primary-foreground: #0e1016;
+  --primary: #e2b66b;
+  --primary-foreground: #15110a;
   --error: #f2b8b5;
 }
 

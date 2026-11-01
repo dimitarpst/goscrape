@@ -25,9 +25,9 @@ interface RowProps {
 }
 
 const base =
-  "flex w-full items-center gap-3 py-3 pr-3 pl-4 text-left transition-colors duration-150 lg:gap-4 lg:pr-4 lg:pl-5"
+  "flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors duration-150 lg:gap-4"
 
-/** One line of a Group: label and detail on the left, value on the right, then a chevron. */
+/** One line inside a Group: label and detail on the left, value on the right, then a chevron. */
 export function Row({
   label,
   detail,
@@ -89,7 +89,7 @@ export function Row({
 
   const classes = cn(
     base,
-    interactive && "hover:bg-surface-high/60",
+    interactive && "hover:bg-surface-high/70",
     disabled && "opacity-40",
     className,
   )
