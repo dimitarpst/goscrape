@@ -9,6 +9,7 @@ import { PriceList, type PriceRowData } from "@/components/PriceList"
 import { Row } from "@/components/Row"
 import { Screen } from "@/components/Screen"
 import { ScreenTopBar } from "@/components/ScreenTopBar"
+import { ListSkeleton } from "@/components/Skeleton"
 import { Button } from "@/components/ui/button"
 import { Check, Trash2 } from "lucide-react"
 import { useRegisterPageContext } from "@/context/ChatContext"
@@ -68,7 +69,11 @@ export function SellerPage() {
     key: string
     list: SnapshotSummary[]
   } | null>(null)
-  const [itemState, setItemState] = useState<{ id: number; items: DiamondItem[] } | null>(null)
+  const [itemState, setItemState] = useState<{
+    id: number
+    listKey: string
+    items: DiamondItem[]
+  } | null>(null)
   const [largeFor, setLargeFor] = useState<string | null>(null)
   const [gameDialog, setGameDialog] = useState(false)
   const [historyDialog, setHistoryDialog] = useState(false)
@@ -126,10 +131,10 @@ export function SellerPage() {
     if (viewingId === null) return
     let ignore = false
     loadSnapshot(viewingId)
-      .then((snapshot) => !ignore && setItemState({ id: viewingId, items: snapshot.items }))
+      .then((snapshot) => !ignore && setItemState({ id: viewingId, listKey, items: snapshot.items }))
       .catch((error) => {
         if (ignore) return
-        setItemState({ id: viewingId, items: [] })
+        setItemState({ id: viewingId, listKey, items: [] })
         toast.error("Could not load that scrape", {
           description: (error as Error).message,
         })
@@ -137,7 +142,7 @@ export function SellerPage() {
     return () => {
       ignore = true
     }
-  }, [viewingId])
+  }, [listKey, viewingId])
 
   // The market for this game, to show what the same pack costs elsewhere.
   const marketKey = `${gameId}:${showLarge ? ML_EXPANDED_MAX_DIAMONDS : ML_DEFAULT_MAX_DIAMONDS}:${snapshots[0]?.id ?? 0}`
@@ -155,11 +160,13 @@ export function SellerPage() {
   }, [gameId, marketKey, showLarge])
   const marketData = market?.key === marketKey ? market.data : null
 
+  // Rows from the previous scrape stay on screen, quieter, until the next ones arrive.
   const items = useMemo(
-    () => (itemState?.id === viewingId ? itemState.items : []),
-    [itemState, viewingId],
+    () => (itemState?.listKey === listKey ? itemState.items : []),
+    [itemState, listKey],
   )
   const itemsLoading = viewingId !== null && itemState?.id !== viewingId
+  const firstLoad = !snapshotsLoaded || (itemsLoading && items.length === 0)
   const scraping = scraper.isRunning || scraper.isPaused
 
   useEffect(() => {
@@ -347,8 +354,8 @@ export function SellerPage() {
   if (scraping) {
     title = scraper.isPaused ? "Paused" : "Scraping…"
     line = `Page ${Math.min(scraper.currentPage, scraper.totalPages)} of ${scraper.totalPages}`
-  } else if (!snapshotsLoaded || itemsLoading) {
-    title = "Loading…"
+  } else if (firstLoad) {
+    title = ""
   } else if (!viewing) {
     title = "No prices yet"
     line = `Scrape to see this seller's ${gameName} prices.`
@@ -498,6 +505,7 @@ export function SellerPage() {
             line={line}
             chip={chip}
             busy={scraping}
+            loading={!scraping && firstLoad}
           />
 
           <div className="mt-7">
@@ -521,15 +529,19 @@ export function SellerPage() {
         </>
       }
     >
-      {rows.length > 0 && (
-        <PriceList
-          rows={rows}
-          gameId={gameId}
-          title="Prices"
-          action={largeToggle ? <span className="hidden lg:inline-flex">{largeToggle}</span> : null}
-          scroll
-          className="mt-8 lg:mt-0"
-        />
+      {firstLoad ? (
+        <ListSkeleton title="Prices" scroll className="mt-8 lg:mt-0" />
+      ) : (
+        rows.length > 0 && (
+          <PriceList
+            rows={rows}
+            gameId={gameId}
+            title="Prices"
+            action={largeToggle ? <span className="hidden lg:inline-flex">{largeToggle}</span> : null}
+            scroll
+            className={cn("mt-8 lg:mt-0", itemsLoading && "stale")}
+          />
+        )
       )}
 
       {largeToggle && <div className="mt-2 flex justify-center lg:hidden">{largeToggle}</div>}

@@ -7,6 +7,7 @@ import { PriceList, type PriceRowData } from "@/components/PriceList"
 import { PriceMatrix, type MatrixRow } from "@/components/PriceMatrix"
 import { Screen } from "@/components/Screen"
 import { SellerTiles, type SellerTileData } from "@/components/SellerTiles"
+import { ListSkeleton, TilesSkeleton } from "@/components/Skeleton"
 import { Wordmark } from "@/components/Wordmark"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
@@ -42,6 +43,17 @@ interface MarketResult {
   error: string | null
 }
 
+const GAME_KEY = "goscrape_game"
+
+function rememberedGame() {
+  try {
+    const stored = localStorage.getItem(GAME_KEY)
+    return stored && GAMES.some((game) => game.id === stored) ? stored : null
+  } catch {
+    return null
+  }
+}
+
 function FooterLinks({ className }: { className?: string }) {
   const { signOut } = useAccess()
   return (
@@ -62,7 +74,10 @@ function FooterLinks({ className }: { className?: string }) {
 /** Home answers one question: who is cheapest right now. */
 export function HomePage() {
   const [searchParams, setSearchParams] = useSearchParams()
-  const gameId = searchParams.get("gameId") ?? DEFAULT_GAME_ID
+  const chosenGame = searchParams.get("gameId") ?? rememberedGame()
+  // The first visit asks which game before showing anything; the answer is remembered.
+  const asking = chosenGame === null
+  const gameId = chosenGame ?? DEFAULT_GAME_ID
   const { sellers, loading: sellersLoading } = useSellers()
 
   // "Show larger packs" is remembered per game and forgotten on a switch.
@@ -82,6 +97,7 @@ export function HomePage() {
   const key = `${gameId}:${maxDiamonds}:${refreshKey}`
 
   useEffect(() => {
+    if (asking) return
     let ignore = false
     fetchCrossCompare({ gameId, maxDiamonds })
       .then((data) => {
@@ -93,11 +109,12 @@ export function HomePage() {
     return () => {
       ignore = true
     }
-  }, [gameId, key, maxDiamonds])
+  }, [asking, gameId, key, maxDiamonds])
 
   const loading = result?.key !== key
   const data = result?.data ?? null
   const error = result?.key === key ? result.error : null
+  const firstLoad = !asking && loading && !data
 
   useRegisterPageContext({
     page: "market",
@@ -108,6 +125,11 @@ export function HomePage() {
   })
 
   const setGame = (id: string) => {
+    try {
+      localStorage.setItem(GAME_KEY, id)
+    } catch {
+      // Private mode: the choice lasts for this visit only.
+    }
     const params = new URLSearchParams(searchParams)
     params.set("gameId", id)
     setSearchParams(params, { replace: true })
@@ -221,15 +243,19 @@ export function HomePage() {
   let status: ReactNode = null
   let line: ReactNode = null
   let chip: HeroChip | null = null
-  if (scraping) {
+  if (asking) {
+    title = "Hello"
+    status = "Which game?"
+    line = "Pick one to see who sells it cheapest. You can switch any time."
+  } else if (scraping) {
     title = batch.isPaused ? "Paused" : "Scraping…"
     status = batch.currentSellerName || null
     line =
       batch.sellerCount > 0
         ? `Seller ${batch.currentSellerIndex + 1} of ${batch.sellerCount} · page ${Math.min(batch.currentPage, batch.currentSellerTotalPages)} of ${batch.currentSellerTotalPages}`
         : "Getting ready…"
-  } else if (loading && !data) {
-    title = "Loading…"
+  } else if (firstLoad) {
+    title = ""
   } else if (error) {
     title = "Can't reach goscrape"
     line = error
@@ -269,12 +295,14 @@ export function HomePage() {
             <Wordmark />
           </div>
 
-          <Pills
-            className="mt-7 justify-center lg:justify-start"
-            options={GAMES}
-            value={gameId}
-            onChange={setGame}
-          />
+          {!asking && (
+            <Pills
+              className="mt-7 justify-center lg:justify-start"
+              options={GAMES}
+              value={gameId}
+              onChange={setGame}
+            />
+          )}
 
           <Hero
             className="mt-10 lg:mt-auto"
@@ -284,10 +312,20 @@ export function HomePage() {
             line={line}
             chip={chip}
             busy={scraping}
+            loading={firstLoad}
           />
 
+          {asking && (
+            <Pills
+              className="mt-8 justify-center"
+              options={GAMES}
+              value={null}
+              onChange={setGame}
+            />
+          )}
+
           <div className="mt-8">
-            {scraping ? (
+            {asking ? null : scraping ? (
               <Button variant="outline" size="lg" className="w-full" onClick={batch.stop}>
                 Stop
               </Button>
@@ -311,8 +349,20 @@ export function HomePage() {
         </>
       }
     >
+      {firstLoad && (
+        <>
+          <Group title="Sellers" className="mt-8 lg:mt-0 lg:shrink-0">
+            <TilesSkeleton count={Math.max(sellers.length, 2)} />
+          </Group>
+          <ListSkeleton title="Cheapest by pack" scroll className="mt-4 lg:mt-0" />
+        </>
+      )}
+
       {tiles.length > 0 && (
-        <Group title="Sellers" className="mt-8 lg:mt-0 lg:shrink-0">
+        <Group
+          title="Sellers"
+          className={cn("mt-8 lg:mt-0 lg:shrink-0", loading && "stale")}
+        >
           <SellerTiles tiles={tiles} className="px-1" />
         </Group>
       )}
@@ -323,7 +373,7 @@ export function HomePage() {
             rows={rows}
             gameId={gameId}
             title="Cheapest by pack"
-            className={cn("lg:hidden", tiles.length > 0 ? "mt-4" : "mt-8")}
+            className={cn("lg:hidden", tiles.length > 0 ? "mt-4" : "mt-8", loading && "stale")}
           />
           <PriceMatrix
             rows={matrix}
@@ -335,7 +385,7 @@ export function HomePage() {
             title={data && data.sellers.length > 1 ? "Price by seller" : "Prices"}
             action={largeToggle || null}
             scroll
-            className="hidden lg:flex"
+            className={cn("hidden lg:flex", loading && "stale")}
           />
         </>
       )}

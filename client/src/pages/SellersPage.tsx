@@ -6,6 +6,7 @@ import { InlineAdd } from "@/components/InlineAdd"
 import { Screen } from "@/components/Screen"
 import { ScreenTopBar } from "@/components/ScreenTopBar"
 import { SellerTiles, type SellerTileData } from "@/components/SellerTiles"
+import { TilesSkeleton } from "@/components/Skeleton"
 import { useSellers } from "@/hooks/useSellers"
 import { fetchCrossCompare } from "@/lib/api"
 import { formatRelative } from "@/lib/datetime"
@@ -18,7 +19,7 @@ import { DEFAULT_GAME_ID, type CrossSellerResponse } from "@/types"
 export function SellersPage() {
   const navigate = useNavigate()
   const { sellers, loading, error, addSeller } = useSellers()
-  const [market, setMarket] = useState<CrossSellerResponse | null>(null)
+  const [market, setMarket] = useState<CrossSellerResponse | null | undefined>(undefined)
 
   useEffect(() => {
     let ignore = false
@@ -57,6 +58,7 @@ export function SellersPage() {
   }, [bestId, currency.quantityPlural, market, sellers, unit])
 
   const count = sellers.length
+  const firstLoad = loading || market === undefined
 
   return (
     <Screen
@@ -68,34 +70,39 @@ export function SellersPage() {
           <Hero
             className="mt-10 lg:my-auto"
             gameId={DEFAULT_GAME_ID}
-            title={loading ? "Loading…" : `${count} ${count === 1 ? "seller" : "sellers"}`}
+            title={`${count} ${count === 1 ? "seller" : "sellers"}`}
             line={
               count === 0 && !loading
                 ? "Paste a Kaleoz store link to follow a seller."
                 : "Kaleoz stores you keep an eye on."
             }
+            loading={loading}
           />
         </>
       }
     >
       <Group title="Your sellers" className="mt-8 lg:mt-0">
-        <SellerTiles
-          tiles={tiles}
-          className="px-1"
-          trailing={
-            <div className="flex items-center justify-center py-4">
-              <InlineAdd
-                label="Add seller"
-                placeholder="Kaleoz store link or seller ID"
-                validate={(value) => parseSellerId(value) !== null}
-                onSubmit={async (value) => {
-                  const seller = await addSeller(value)
-                  navigate(`/seller/${seller.sellerId}`)
-                }}
-              />
-            </div>
-          }
-        />
+        {firstLoad ? (
+          <TilesSkeleton count={Math.max(count, 2)} />
+        ) : (
+          <SellerTiles
+            tiles={tiles}
+            className="px-1"
+            trailing={
+              <div className="flex items-center justify-center py-4">
+                <InlineAdd
+                  label="Add seller"
+                  placeholder="Kaleoz store link or seller ID"
+                  validate={(value) => parseSellerId(value) !== null}
+                  onSubmit={async (value) => {
+                    const seller = await addSeller(value)
+                    navigate(`/seller/${seller.sellerId}`)
+                  }}
+                />
+              </div>
+            }
+          />
+        )}
       </Group>
       {error && <p className="mt-4 px-4 text-sm text-error">{error}</p>}
     </Screen>

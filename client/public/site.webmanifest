@@ -1,0 +1,9 @@
+{
+  "name": "goscrape",
+  "short_name": "goscrape",
+  "icons": [{ "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" }],
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#17130b",
+  "theme_color": "#17130b"
+}

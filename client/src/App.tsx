@@ -16,7 +16,12 @@ function Gate({ children }: { children: React.ReactNode }) {
   if (location.pathname === "/auth") return <AuthPage />
   if (status === "loading") return null
   if (status === "denied") return <SignInPage />
-  return <>{children}</>
+  // A short fade whenever the screen changes.
+  return (
+    <div key={location.pathname} className="animate-enter">
+      {children}
+    </div>
+  )
 }
 
 function App() {

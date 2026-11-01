@@ -1,5 +1,6 @@
 import type { ReactNode } from "react"
 import { CurrencyIcon } from "@/components/CurrencyIcon"
+import { Skeleton } from "@/components/Skeleton"
 import { Spinner } from "@/components/Spinner"
 import { cn } from "@/lib/utils"
 
@@ -8,10 +9,15 @@ export interface HeroChip {
   label?: ReactNode
 }
 
+function textKey(node: ReactNode) {
+  return typeof node === "string" || typeof node === "number" ? String(node) : "node"
+}
+
 /**
  * The one fact a screen is about, the way gocast shows the PC name and
  * "Casting" under it: a brand tile, a big bold title, a coloured status
- * line, small print and a chip.
+ * line, small print and a chip. Text fades in when it changes; while the
+ * first load is under way the lines are placeholders.
  */
 export function Hero({
   gameId,
@@ -21,6 +27,7 @@ export function Hero({
   line,
   chip,
   busy,
+  loading,
   className,
 }: {
   gameId: string
@@ -30,6 +37,7 @@ export function Hero({
   line?: ReactNode
   chip?: HeroChip | null
   busy?: boolean
+  loading?: boolean
   className?: string
 }) {
   return (
@@ -37,27 +45,35 @@ export function Hero({
       <div className="grid size-28 place-items-center rounded-[29px] bg-surface-highest shadow-[0_18px_40px_rgba(0,0,0,0.45)]">
         <CurrencyIcon gameId={gameId} size="hero" />
       </div>
-      <div className="space-y-1">
-        <p className="tabular flex items-center justify-center gap-3 text-4xl leading-10 font-bold tracking-[-0.01em]">
-          {busy && <Spinner className="size-6" />}
-          {title}
-        </p>
-        {status && (
-          <p
-            className={cn(
-              "text-2xl leading-8 font-medium",
-              tone === "primary" && "text-primary",
-              tone === "error" && "text-error",
-              tone === "muted" && "text-muted-foreground",
-            )}
-          >
-            {status}
+      {loading ? (
+        <div className="flex flex-col items-center gap-3 py-1">
+          <Skeleton className="h-8 w-44" />
+          <Skeleton className="h-6 w-36" />
+          <Skeleton className="h-4 w-56" />
+        </div>
+      ) : (
+        <div key={textKey(title) + textKey(status)} className="animate-enter space-y-1">
+          <p className="tabular flex items-center justify-center gap-3 text-4xl leading-10 font-bold tracking-[-0.01em]">
+            {busy && <Spinner className="size-6" />}
+            {title}
           </p>
-        )}
-        {line && <p className="pt-1 text-sm leading-5 text-muted-foreground">{line}</p>}
-      </div>
-      {chip && (
-        <p className="flex items-baseline gap-2 rounded-2xl bg-surface px-5 py-3">
+          {status && (
+            <p
+              className={cn(
+                "text-2xl leading-8 font-medium",
+                tone === "primary" && "text-primary",
+                tone === "error" && "text-error",
+                tone === "muted" && "text-muted-foreground",
+              )}
+            >
+              {status}
+            </p>
+          )}
+          {line && <p className="pt-1 text-sm leading-5 text-muted-foreground">{line}</p>}
+        </div>
+      )}
+      {chip && !loading && (
+        <p className="animate-enter flex items-baseline gap-2 rounded-2xl bg-surface px-5 py-3">
           <span className="text-lg leading-7 font-medium">{chip.value}</span>
           {chip.label && <span className="text-base text-muted-foreground">{chip.label}</span>}
         </p>

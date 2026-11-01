@@ -19,7 +19,7 @@ export function Group({
   return (
     <section
       className={cn(
-        "flex w-full flex-col rounded-3xl bg-surface p-5",
+        "animate-enter flex w-full flex-col rounded-3xl bg-surface p-5",
         scroll && "lg:min-h-0 lg:flex-1",
         className,
       )}

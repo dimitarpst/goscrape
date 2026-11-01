@@ -7,6 +7,7 @@ import { OptionDialog, type DialogOption } from "@/components/OptionDialog"
 import { Pills } from "@/components/Pills"
 import { Row } from "@/components/Row"
 import { Screen } from "@/components/Screen"
+import { ListSkeleton } from "@/components/Skeleton"
 import { ScreenTopBar } from "@/components/ScreenTopBar"
 import { Button } from "@/components/ui/button"
 import { useRegisterPageContext } from "@/context/ChatContext"
@@ -112,11 +113,10 @@ export function ChangesPage() {
     }
   }, [gameId, nowId, pairKey, thenId])
 
-  const rows = useMemo(
-    () => (rowState?.key === pairKey ? rowState.rows : []),
-    [pairKey, rowState],
-  )
+  // The previous comparison stays on screen, quieter, while the next pair loads.
+  const rows = useMemo(() => rowState?.rows ?? [], [rowState])
   const comparing = Boolean(pairKey) && rowState?.key !== pairKey
+  const firstLoad = !loaded || (comparing && rows.length === 0)
   const summary = useMemo(() => buildComparisonSummary(rows), [rows])
 
   const shown = useMemo(() => {
@@ -151,9 +151,9 @@ export function ChangesPage() {
   const nowSnapshot = find(nowId)
 
   const avg = summary.avgPpdChange
-  const hasRows = !comparing && rows.length > 0 && avg !== null
-  const heroTitle = comparing
-    ? "Comparing…"
+  const hasRows = rows.length > 0 && avg !== null
+  const heroTitle = firstLoad
+    ? ""
     : tooFew
       ? "Nothing yet"
       : rows.length === 0
@@ -171,7 +171,7 @@ export function ChangesPage() {
     ? `Scrape ${seller?.name ?? "this seller"} twice to see what changed.`
     : rows.length > 0
       ? `${currency.perUnitLabel} on average · ${rows.length} packs since ${thenSnapshot ? formatSnapshotShort(thenSnapshot.createdAt, thenSnapshot.label) : "then"}`
-      : comparing
+      : firstLoad
         ? null
         : "These two scrapes share no pack sizes."
   const heroChip: HeroChip | null =
@@ -222,7 +222,8 @@ export function ChangesPage() {
               tone={heroTone}
               line={heroLine}
               chip={heroChip}
-              busy={comparing}
+              busy={comparing && !firstLoad}
+              loading={firstLoad}
             />
           )}
           {tooFew && (
@@ -243,8 +244,19 @@ export function ChangesPage() {
         </>
       }
     >
-      {rows.length > 0 && (
+      {firstLoad && !tooFew && (
         <div className="mt-6 flex flex-col pb-8 lg:mt-0 lg:min-h-0 lg:flex-1 lg:pb-0">
+          <ListSkeleton title="By pack" scroll />
+        </div>
+      )}
+
+      {rows.length > 0 && (
+        <div
+          className={cn(
+            "mt-6 flex flex-col pb-8 lg:mt-0 lg:min-h-0 lg:flex-1 lg:pb-0",
+            comparing && "stale",
+          )}
+        >
           <Group title="By pack" scroll>
             <div className="hidden items-center gap-4 px-3 pb-2 text-xs font-medium tracking-wide text-quiet uppercase lg:flex">
               <span className="w-12 shrink-0" />
