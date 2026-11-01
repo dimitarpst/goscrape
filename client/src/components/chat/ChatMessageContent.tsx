@@ -3,10 +3,9 @@ import { cn } from "@/lib/utils"
 
 interface ChatMessageContentProps {
   content: string
-  variant?: "user" | "assistant"
 }
 
-function parseInlineMarkdown(text: string, variant: "user" | "assistant"): ReactNode[] {
+function parseInlineMarkdown(text: string): ReactNode[] {
   const nodes: ReactNode[] = []
   let cursor = 0
   let key = 0
@@ -29,13 +28,7 @@ function parseInlineMarkdown(text: string, variant: "user" | "assistant"): React
     }
 
     nodes.push(
-      <strong
-        key={key++}
-        className={cn(
-          "font-bold",
-          variant === "user" ? "text-primary-foreground" : "text-foreground",
-        )}
-      >
+      <strong key={key++} className="font-medium">
         {text.slice(open + 2, close)}
       </strong>,
     )
@@ -46,17 +39,14 @@ function parseInlineMarkdown(text: string, variant: "user" | "assistant"): React
   return nodes
 }
 
-export function ChatMessageContent({
-  content,
-  variant = "assistant",
-}: ChatMessageContentProps) {
+export function ChatMessageContent({ content }: ChatMessageContentProps) {
   const lines = content.split("\n")
 
   return (
     <div className="space-y-1">
       {lines.map((line, index) => {
         if (line.trim() === "") {
-          return <div key={index} className="h-1.5" aria-hidden />
+          return <div key={index} className="h-2" aria-hidden />
         }
 
         const isBullet = line.trimStart().startsWith("- ")
@@ -67,13 +57,13 @@ export function ChatMessageContent({
           <p
             key={index}
             className={cn(
-              "leading-relaxed",
+              "leading-6",
               isBullet && "flex gap-2",
               isSubLine && "pl-4 text-muted-foreground",
             )}
           >
-            {isBullet && <span className="shrink-0 text-primary">•</span>}
-            <span>{parseInlineMarkdown(isBullet ? display : line, variant)}</span>
+            {isBullet && <span className="shrink-0 text-muted-foreground">·</span>}
+            <span>{parseInlineMarkdown(display)}</span>
           </p>
         )
       })}

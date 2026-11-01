@@ -1,17 +1,3 @@
-function ordinal(day: number) {
-  if (day >= 11 && day <= 13) return `${day}th`
-  switch (day % 10) {
-    case 1:
-      return `${day}st`
-    case 2:
-      return `${day}nd`
-    case 3:
-      return `${day}rd`
-    default:
-      return `${day}th`
-  }
-}
-
 export function parseSnapshotLabel(label: string) {
   const match = label.match(
     /^(\d{2})-(\d{2})-(\d{4})\s*:\s*(\d{2})[-:](\d{2})(?:[-:](\d{2}))?$/,
@@ -42,70 +28,40 @@ export function resolveSnapshotDate(createdAt: string, label?: string) {
   return null
 }
 
-export function formatSnapshotLong(createdAt: string, label?: string) {
+/** "3 Oct, 14:20", with the year only when it is not this year. */
+export function formatSnapshotShort(createdAt: string, label?: string) {
   const date = resolveSnapshotDate(createdAt, label)
   if (!date) return label ?? createdAt
 
-  const day = date.getDate()
-  const month = date.toLocaleString("en-GB", { month: "long" })
-  const year = date.getFullYear()
-  const time = date.toLocaleString("en-GB", {
-    hour: "numeric",
-    minute: "2-digit",
-    hour12: true,
+  const sameYear = date.getFullYear() === new Date().getFullYear()
+  const day = date.toLocaleString("en-GB", {
+    day: "numeric",
+    month: "short",
+    ...(sameYear ? {} : { year: "numeric" }),
   })
-
-  return `${ordinal(day)} of ${month} ${year} at ${time}`
+  const time = date.toLocaleString("en-GB", { hour: "2-digit", minute: "2-digit" })
+  return `${day}, ${time}`
 }
 
-export function formatSnapshotParts(createdAt: string, label?: string) {
-  const date = resolveSnapshotDate(createdAt, label)
-  if (!date) {
-    return {
-      dayLabel: label ?? "—",
-      monthYear: "",
-      time: "",
-      long: label ?? createdAt,
-    }
-  }
-
-  const day = date.getDate()
-  const month = date.toLocaleString("en-GB", { month: "long" })
-  const year = date.getFullYear()
-  const time = date.toLocaleString("en-GB", {
-    hour: "numeric",
-    minute: "2-digit",
-    hour12: true,
-  })
-
-  return {
-    dayLabel: ordinal(day),
-    monthYear: `${month} ${year}`,
-    time,
-    long: `${ordinal(day)} of ${month} ${year} at ${time}`,
-  }
-}
-
-export function formatRelativeSnapshot(createdAt: string, label?: string) {
+/** "just now", "5 min ago", "2 h ago", "yesterday", "3 days ago"… */
+export function formatRelative(createdAt: string, label?: string) {
   const date = resolveSnapshotDate(createdAt, label)
   if (!date) return ""
 
   const diffMs = Date.now() - date.getTime()
-  if (diffMs < 0) return "Upcoming"
+  const minutes = Math.round(diffMs / 60_000)
+  if (minutes < 1) return "just now"
+  if (minutes < 60) return `${minutes} min ago`
 
-  const diffMinutes = Math.round(diffMs / 60_000)
-  if (diffMinutes < 1) return "Just now"
-  if (diffMinutes < 60) return `${diffMinutes} min ago`
+  const hours = Math.round(minutes / 60)
+  if (hours < 24) return `${hours} h ago`
 
-  const diffHours = Math.round(diffMinutes / 60)
-  if (diffHours < 24) return `${diffHours} hr ago`
-
-  const diffDays = Math.round(diffHours / 24)
-  if (diffDays === 1) return "Yesterday"
-  if (diffDays < 7) return `${diffDays} days ago`
-  if (diffDays < 30) return `${Math.round(diffDays / 7)} wk ago`
-  if (diffDays < 365) return `${Math.round(diffDays / 30)} mo ago`
-  return `${Math.round(diffDays / 365)} yr ago`
+  const days = Math.round(hours / 24)
+  if (days === 1) return "yesterday"
+  if (days < 7) return `${days} days ago`
+  if (days < 30) return `${Math.round(days / 7)} wk ago`
+  if (days < 365) return `${Math.round(days / 30)} mo ago`
+  return `${Math.round(days / 365)} yr ago`
 }
 
 export function snapshotSortTime(createdAt: string, label?: string) {

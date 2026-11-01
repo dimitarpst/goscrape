@@ -1,645 +1,443 @@
-import { useEffect, useMemo, useRef, useState } from "react"
-import {
-  ArrowLeft,
-  ExternalLink,
-  Filter,
-  Gamepad2,
-  GitCompareArrows,
-  Globe,
-  History,
-  Scale,
-  Trash2,
-  Zap,
-} from "lucide-react"
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { toast } from "sonner"
-import { DiamondCardGrid } from "@/components/DiamondCardGrid"
-import { ScrapeOverlay } from "@/components/ScrapeOverlay"
-import { SnapshotHistoryStrip } from "@/components/SnapshotHistoryStrip"
-import { Badge } from "@/components/ui/badge"
+import { Group } from "@/components/Group"
+import { OptionDialog } from "@/components/OptionDialog"
+import { Pills, type PillOption } from "@/components/Pills"
+import { PriceList, type PriceRowData } from "@/components/PriceList"
+import { Row } from "@/components/Row"
+import { ScreenTopBar } from "@/components/ScreenTopBar"
+import { Spinner } from "@/components/Spinner"
 import { Button } from "@/components/ui/button"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-} from "@/components/ui/select"
+import { useRegisterPageContext } from "@/context/ChatContext"
 import { useScraper } from "@/hooks/useScraper"
 import { useSellers } from "@/hooks/useSellers"
-import { useRegisterPageContext } from "@/context/ChatContext"
 import {
   deleteSnapshot,
   fetchSnapshots,
   loadSnapshot,
   saveSnapshot,
+  type SnapshotSummary,
 } from "@/lib/api"
-import { formatSnapshotLong, formatSnapshotParts } from "@/lib/datetime"
-import { PGR_GAME_ID, PGR_GAME_NAME } from "@/lib/gameConfig"
-import { fetchSellerGames, sellerStoreUrl } from "@/lib/sellers"
+import { formatRelative, formatSnapshotShort, snapshotSortTime } from "@/lib/datetime"
+import { formatDiamonds, formatEuro, formatPpd } from "@/lib/format"
 import {
-  countHiddenMlItems,
-  filterMobileLegendsItems,
+  PGR_GAME_ID,
+  getGameCurrencyLabels,
   isMobileLegendsGame,
-} from "@/lib/mlFilters"
-import {
-  countHiddenRegionalItems,
-  filterGlobalItems,
-} from "@/lib/regionFilters"
-import {
-  DEFAULT_GAME_ID,
-  DEFAULT_GAME_NAME,
-  ML_DEFAULT_MAX_DIAMONDS,
-  ML_EXPANDED_MAX_DIAMONDS,
-  type DiamondItem,
-  type GameOption,
-} from "@/types"
-import type { SnapshotSummary } from "@/lib/api"
-import { useAccess } from "@/context/AccessContext"
+  resolveGameName,
+} from "@/lib/gameConfig"
+import { countHiddenMlItems, filterMobileLegendsItems } from "@/lib/mlFilters"
+import { filterGlobalItems } from "@/lib/regionFilters"
+import { fetchSellerGames, sellerStoreUrl } from "@/lib/sellers"
+import { cheapestItem, sortItemsByQuantity } from "@/lib/sort"
+import { DEFAULT_GAME_ID, type DiamondItem, type GameOption } from "@/types"
+
+const OTHER = "other"
+
+function sortSnapshots(list: SnapshotSummary[]) {
+  return [...list].sort(
+    (a, b) => snapshotSortTime(b.createdAt, b.label) - snapshotSortTime(a.createdAt, a.label),
+  )
+}
 
 export function SellerPage() {
-  const { canManage } = useAccess()
   const { sellerId = "" } = useParams()
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const navigate = useNavigate()
-  const { sellers, loading, removeSeller } = useSellers()
+  const { sellers, loading: sellersLoading, removeSeller } = useSellers()
+  const seller = sellers.find((entry) => entry.sellerId === sellerId)
+
+  const gameId = searchParams.get("gameId") ?? DEFAULT_GAME_ID
+  const snapshotParam = searchParams.get("snapshot")
+  const listKey = `${sellerId}:${gameId}`
+
+  const [games, setGames] = useState<GameOption[]>([])
+  const [snapshotState, setSnapshotState] = useState<{
+    key: string
+    list: SnapshotSummary[]
+  } | null>(null)
+  const [itemState, setItemState] = useState<{ id: number; items: DiamondItem[] } | null>(null)
+  const [largeFor, setLargeFor] = useState<string | null>(null)
+  const [gameDialog, setGameDialog] = useState(false)
+  const [historyDialog, setHistoryDialog] = useState(false)
+  const [confirmRemove, setConfirmRemove] = useState(false)
+  const [busy, setBusy] = useState(false)
+
+  const scraper = useScraper(sellerId, gameId, false)
   const savedRunRef = useRef<number | null>(null)
 
-  const seller = sellers.find((entry) => entry.sellerId === sellerId)
-  const [gameId, setGameId] = useState(DEFAULT_GAME_ID)
-  const [games, setGames] = useState<GameOption[]>([])
-  const [gamesLoading, setGamesLoading] = useState(true)
-  const [showGamePicker, setShowGamePicker] = useState(false)
-  const [showLargeMlPacks, setShowLargeMlPacks] = useState(false)
-  const [snapshots, setSnapshots] = useState<SnapshotSummary[]>([])
-  const [viewingSnapshotId, setViewingSnapshotId] = useState<string | null>(null)
-  const [viewingSnapshotGameId, setViewingSnapshotGameId] = useState<string | null>(
-    null,
-  )
-  const [snapshotItems, setSnapshotItems] = useState<DiamondItem[]>([])
-  const [snapshotLoadingId, setSnapshotLoadingId] = useState<string | null>(null)
-  const [snapshotDeletingId, setSnapshotDeletingId] = useState<string | null>(
-    null,
-  )
+  const snapshotsLoaded = snapshotState?.key === listKey
+  const snapshots = snapshotsLoaded ? snapshotState.list : []
+  const showLarge = largeFor === listKey
 
-  const {
-    data,
-    status,
-    currentPage,
-    totalPages,
-    scrapeRunId,
-    start,
-    pause,
-    resume,
-    stop,
-    isComplete,
-    isRunning,
-    isPaused,
-  } = useScraper(sellerId, gameId, Boolean(seller))
+  const gameName = resolveGameName(
+    gameId,
+    games.find((game) => game.id === gameId)?.name,
+  )
+  const currency = getGameCurrencyLabels(gameId)
+  const isMl = isMobileLegendsGame(gameId)
 
-  const dataRef = useRef(data)
-  dataRef.current = data
+  useRegisterPageContext({ page: "seller", sellerId, sellerName: seller?.name, gameId, gameName })
 
   useEffect(() => {
-    if (!seller) return
-
-    setGamesLoading(true)
-    setShowGamePicker(false)
-    setShowLargeMlPacks(false)
+    let ignore = false
     fetchSellerGames(sellerId)
-      .then((options) => {
-        setGames(options)
-        const queryGameId = searchParams.get("gameId")
-        const queryGame = options.find((game) => game.id === queryGameId)
-        if (queryGame) {
-          setGameId(queryGame.id)
-          setShowGamePicker(queryGame.id !== DEFAULT_GAME_ID)
-          return
-        }
-        const hasDefault = options.some((game) => game.id === DEFAULT_GAME_ID)
-        setGameId(hasDefault ? DEFAULT_GAME_ID : (options[0]?.id ?? DEFAULT_GAME_ID))
-      })
-      .catch(() => setGames([]))
-      .finally(() => setGamesLoading(false))
-  }, [searchParams, seller, sellerId])
+      .then((list) => !ignore && setGames(list))
+      .catch(() => !ignore && setGames([]))
+    return () => {
+      ignore = true
+    }
+  }, [sellerId])
 
   useEffect(() => {
-    if (!sellerId) return
+    let ignore = false
     fetchSnapshots(sellerId, gameId)
-      .then(setSnapshots)
-      .catch(() => setSnapshots([]))
-  }, [sellerId, gameId, isComplete, scrapeRunId])
+      .then((list) => !ignore && setSnapshotState({ key: listKey, list: sortSnapshots(list) }))
+      .catch(() => !ignore && setSnapshotState({ key: listKey, list: [] }))
+    return () => {
+      ignore = true
+    }
+  }, [gameId, listKey, sellerId])
+
+  // The URL may name a past scrape; otherwise the latest one is shown.
+  const viewingId =
+    snapshotParam && snapshots.some((entry) => String(entry.id) === snapshotParam)
+      ? Number(snapshotParam)
+      : (snapshots[0]?.id ?? null)
 
   useEffect(() => {
-    if (!isRunning) return
-    setViewingSnapshotId(null)
-    setSnapshotItems([])
-  }, [isRunning])
-
-  useEffect(() => {
-    setViewingSnapshotId(null)
-    setViewingSnapshotGameId(null)
-    setSnapshotItems([])
-  }, [gameId])
-
-  useEffect(() => {
-    const snapshotParam = searchParams.get("snapshot")
-    if (!snapshotParam) return
-    if (!snapshots.some((entry) => String(entry.id) === snapshotParam)) return
-
-    let cancelled = false
-    setSnapshotLoadingId(snapshotParam)
-
-    loadSnapshot(Number(snapshotParam))
-      .then((snapshot) => {
-        if (cancelled) return
-        setSnapshotItems(snapshot.items)
-        setViewingSnapshotId(snapshotParam)
-        setViewingSnapshotGameId(snapshot.gameId)
-      })
+    if (viewingId === null) return
+    let ignore = false
+    loadSnapshot(viewingId)
+      .then((snapshot) => !ignore && setItemState({ id: viewingId, items: snapshot.items }))
       .catch((error) => {
-        if (cancelled) return
-        toast.error("Could not load snapshot", {
+        if (ignore) return
+        setItemState({ id: viewingId, items: [] })
+        toast.error("Could not load that scrape", {
           description: (error as Error).message,
         })
       })
-      .finally(() => {
-        if (!cancelled) setSnapshotLoadingId(null)
-      })
-
     return () => {
-      cancelled = true
+      ignore = true
     }
-  }, [searchParams, snapshots])
+  }, [viewingId])
 
-  const handleViewSnapshot = async (snapshotId: string) => {
-    setSnapshotLoadingId(snapshotId)
-    try {
-      const snapshot = await loadSnapshot(Number(snapshotId))
-      setSnapshotItems(snapshot.items)
-      setViewingSnapshotId(snapshotId)
-      setViewingSnapshotGameId(snapshot.gameId)
-    } catch (error) {
-      toast.error("Could not load snapshot", {
-        description: (error as Error).message,
-      })
-    } finally {
-      setSnapshotLoadingId(null)
-    }
-  }
+  const items = itemState?.id === viewingId ? itemState.items : []
+  const itemsLoading = viewingId !== null && itemState?.id !== viewingId
+  const scraping = scraper.isRunning || scraper.isPaused
 
-  const clearSnapshotView = () => {
-    setViewingSnapshotId(null)
-    setViewingSnapshotGameId(null)
-    setSnapshotItems([])
-  }
+  useEffect(() => {
+    if (!scraper.isComplete || scraper.scrapeRunId === 0) return
+    if (savedRunRef.current === scraper.scrapeRunId) return
+    savedRunRef.current = scraper.scrapeRunId
 
-  const handleDeleteSnapshot = async (snapshotId: string) => {
-    const snapshot = snapshots.find((entry) => String(entry.id) === snapshotId)
-    const label = snapshot
-      ? formatSnapshotParts(snapshot.createdAt, snapshot.label).long
-      : "this scrape"
-
-    if (!window.confirm(`Delete saved scrape from ${label}? This cannot be undone.`)) {
+    const scraped = scraper.data
+    if (scraped.length === 0) {
+      toast(`No ${gameName} listings found.`)
       return
     }
 
-    setSnapshotDeletingId(snapshotId)
-    try {
-      await deleteSnapshot(Number(snapshotId))
-      if (viewingSnapshotId === snapshotId) {
-        clearSnapshotView()
-      }
-      const updated = await fetchSnapshots(sellerId, gameId)
-      setSnapshots(updated)
-      toast.success("Scrape deleted")
-    } catch (error) {
-      toast.error("Could not delete scrape", {
-        description: (error as Error).message,
-      })
-    } finally {
-      setSnapshotDeletingId(null)
-    }
-  }
-
-  const selectedGame = games.find((game) => game.id === gameId)?.name
-  const isMobileLegends = gameId === DEFAULT_GAME_ID
-  const activeGameName =
-    selectedGame ??
-    (isMobileLegends ? DEFAULT_GAME_NAME : "Select game")
-
-  useRegisterPageContext(
-    useMemo(
-      () => ({
-        page: "seller" as const,
-        sellerId,
-        sellerName: seller?.name,
-        gameId,
-        gameName: activeGameName,
-      }),
-      [activeGameName, gameId, seller?.name, sellerId],
-    ),
-  )
-
-  useEffect(() => {
-    if (!isComplete || dataRef.current.length === 0 || scrapeRunId === 0) return
-    if (savedRunRef.current === scrapeRunId) return
-
-    savedRunRef.current = scrapeRunId
-
-    void saveSnapshot(sellerId, dataRef.current, gameId, activeGameName)
-      .then((saved) => {
-        toast.success("Saved to history", {
-          description: formatSnapshotLong(saved.createdAt, saved.label),
-        })
-        fetchSnapshots(sellerId, gameId).then(setSnapshots).catch(() => {})
+    saveSnapshot(sellerId, scraped, gameId, gameName)
+      .then(async () => {
+        const list = await fetchSnapshots(sellerId, gameId)
+        setSnapshotState({ key: listKey, list: sortSnapshots(list) })
+        const params = new URLSearchParams(searchParams)
+        params.delete("snapshot")
+        setSearchParams(params, { replace: true })
       })
       .catch((error) => {
-        savedRunRef.current = null
-        toast.error("Could not save scrape", {
+        toast.error("Could not save the scrape", {
           description: (error as Error).message,
         })
       })
-  }, [activeGameName, gameId, isComplete, scrapeRunId, sellerId])
+  }, [
+    gameId,
+    gameName,
+    listKey,
+    scraper.data,
+    scraper.isComplete,
+    scraper.scrapeRunId,
+    searchParams,
+    sellerId,
+    setSearchParams,
+  ])
 
-  const progress =
-    status === "complete"
-      ? 100
-      : Math.round(
-          ((Math.min(currentPage, totalPages) - 1) / totalPages) * 100,
-        )
-
-  const handleRemove = async () => {
-    await removeSeller(sellerId)
-    toast.success("Seller removed")
-    navigate("/")
+  const setGame = (id: string) => {
+    if (id === OTHER) {
+      setGameDialog(true)
+      return
+    }
+    const params = new URLSearchParams(searchParams)
+    params.set("gameId", id)
+    params.delete("snapshot")
+    setSearchParams(params, { replace: true })
   }
 
-  const showOverlay = isRunning || isPaused
-  const usingAlternateGame = showGamePicker || !isMobileLegends
+  const viewSnapshot = (id: string | null) => {
+    const params = new URLSearchParams(searchParams)
+    if (id) params.set("snapshot", id)
+    else params.delete("snapshot")
+    setSearchParams(params, { replace: true })
+  }
 
-  const sellerHasGame = (id: string) => games.some((game) => game.id === id)
-
-  const selectGame = (id: string) => {
-    setGameId(id)
-    setShowGamePicker(id !== DEFAULT_GAME_ID)
-    if (id === DEFAULT_GAME_ID) {
-      setShowLargeMlPacks(false)
+  const removeScrape = async (id: string) => {
+    setBusy(true)
+    try {
+      await deleteSnapshot(Number(id))
+      const list = await fetchSnapshots(sellerId, gameId)
+      setSnapshotState({ key: listKey, list: sortSnapshots(list) })
+      if (String(viewingId) === id) viewSnapshot(null)
+    } catch (error) {
+      toast.error("Could not delete that scrape", {
+        description: (error as Error).message,
+      })
+    } finally {
+      setBusy(false)
     }
   }
 
-  const quickGames = [
-    { id: DEFAULT_GAME_ID, label: "Mobile Legends" },
-    { id: PGR_GAME_ID, label: "PGR" },
-  ] as const
+  const remove = async () => {
+    setBusy(true)
+    try {
+      await removeSeller(sellerId)
+      navigate("/sellers")
+    } catch (error) {
+      setBusy(false)
+      setConfirmRemove(false)
+      toast.error("Could not remove the seller", {
+        description: (error as Error).message,
+      })
+    }
+  }
 
-  const sourceDeals = viewingSnapshotId ? snapshotItems : data
-  const viewingSnapshot = snapshots.find(
-    (snapshot) => String(snapshot.id) === viewingSnapshotId,
+  const hasGame = (id: string) => games.some((game) => game.id === id)
+  const quickIds = [DEFAULT_GAME_ID, PGR_GAME_ID]
+  const otherGames = games.filter((game) => !quickIds.includes(game.id))
+  const usingOther = !quickIds.includes(gameId)
+  const pills: PillOption[] = [
+    ...(hasGame(DEFAULT_GAME_ID) || games.length === 0
+      ? [{ id: DEFAULT_GAME_ID, label: "Mobile Legends" }]
+      : []),
+    ...(hasGame(PGR_GAME_ID) ? [{ id: PGR_GAME_ID, label: "PGR" }] : []),
+    ...(otherGames.length > 0
+      ? [{ id: OTHER, label: usingOther ? gameName : "Other…" }]
+      : []),
+  ]
+
+  const globalItems = useMemo(
+    () => (isMl ? filterGlobalItems(items) : items),
+    [isMl, items],
   )
-  const displayGameId = viewingSnapshotGameId ?? gameId
-  const displayIsMobileLegends = isMobileLegendsGame(displayGameId)
+  const displayed = useMemo(
+    () =>
+      sortItemsByQuantity(
+        isMl ? filterMobileLegendsItems(globalItems, showLarge) : globalItems,
+      ),
+    [globalItems, isMl, showLarge],
+  )
+  const hiddenLarge = isMl ? countHiddenMlItems(globalItems, showLarge) : 0
+  const best = useMemo(() => cheapestItem(displayed), [displayed])
 
-  const globalDeals = useMemo(() => {
-    if (!displayIsMobileLegends) return sourceDeals
-    return filterGlobalItems(sourceDeals)
-  }, [displayIsMobileLegends, sourceDeals])
+  const rows = useMemo<PriceRowData[]>(
+    () =>
+      displayed.map((item, index) => ({
+        key: `${item.itemName}-${item.page}-${index}`,
+        quantity: item.diamonds,
+        detail: item.itemName,
+        pricePerUnit: item.pricePerDiamond,
+        price: item.price,
+        url: item.listingUrl,
+        best: item === best,
+      })),
+    [best, displayed],
+  )
 
-  const displayedDeals = useMemo(() => {
-    if (!displayIsMobileLegends) return globalDeals
-    return filterMobileLegendsItems(globalDeals, showLargeMlPacks)
-  }, [displayIsMobileLegends, globalDeals, showLargeMlPacks])
+  const viewing = snapshots.find((entry) => entry.id === viewingId) ?? null
+  const viewingOlder = viewing !== null && snapshots[0]?.id !== viewing.id
 
-  const hiddenRegionalDeals = useMemo(() => {
-    if (!displayIsMobileLegends) return 0
-    return countHiddenRegionalItems(sourceDeals)
-  }, [displayIsMobileLegends, sourceDeals])
-
-  const hiddenMlDeals = useMemo(() => {
-    if (!displayIsMobileLegends) return 0
-    return countHiddenMlItems(globalDeals, showLargeMlPacks)
-  }, [displayIsMobileLegends, globalDeals, showLargeMlPacks])
-
-  const showHistoryStrip =
-    snapshots.length > 0 && (sourceDeals.length === 0 || viewingSnapshotId)
-
-  if (loading) {
+  if (sellersLoading) {
     return (
-      <div className="py-24 text-center">
-        <p className="font-mono text-sm tracking-widest text-muted-foreground uppercase">
-          Loading seller
-        </p>
+      <div className="pt-2">
+        <ScreenTopBar back="/sellers" title="" />
       </div>
     )
   }
 
   if (!seller) {
     return (
-      <div className="space-y-4 py-24 text-center">
-        <p className="text-lg text-muted-foreground">Seller not found.</p>
-        <Button render={<Link to="/" />}>Back to hub</Button>
+      <div className="pt-2">
+        <ScreenTopBar back="/sellers" title="Seller" />
+        <p className="mt-8 text-center text-base text-muted-foreground">
+          This seller is no longer in your list.
+        </p>
       </div>
     )
   }
 
+  let headline: ReactNode
+  let line: ReactNode = null
+  if (scraping) {
+    headline = (
+      <>
+        <Spinner />
+        {scraper.isPaused ? "Paused" : "Scraping…"}
+      </>
+    )
+    line = `Page ${Math.min(scraper.currentPage, scraper.totalPages)} of ${scraper.totalPages}`
+  } else if (!snapshotsLoaded || itemsLoading) {
+    headline = "Loading…"
+  } else if (!viewing) {
+    headline = "No prices yet"
+    line = `Scrape to see this seller's ${gameName} prices.`
+  } else if (!best) {
+    headline = "Nothing to show"
+    line = `This scrape has no ${gameName} listings.`
+  } else {
+    headline = `${formatPpd(best.pricePerDiamond)} ${currency.perUnitLabel.toLowerCase()}`
+    line = `${formatDiamonds(best.diamonds)} for ${formatEuro(best.price)} · ${displayed.length} listings`
+  }
+
   return (
-    <>
-      <ScrapeOverlay
-        open={showOverlay}
-        status={status}
-        sellerName={seller.name}
-        currentPage={currentPage}
-        totalPages={totalPages}
-        itemCount={data.length}
-        progress={progress}
-        onPause={pause}
-        onResume={resume}
-        onStop={stop}
+    <div className="pt-2 pb-8">
+      <ScreenTopBar back="/sellers" title={seller.name} />
+
+      {pills.length > 0 && (
+        <Pills
+          className="mt-3"
+          options={pills}
+          value={usingOther ? OTHER : gameId}
+          onChange={setGame}
+        />
+      )}
+
+      <div className="mt-8 space-y-1.5 text-center">
+        <p className="flex items-center justify-center gap-2.5 text-2xl leading-8 font-medium">
+          {headline}
+        </p>
+        {line && <p className="text-sm leading-5 text-muted-foreground">{line}</p>}
+        {!scraping && viewing && (
+          <p className="pt-1 text-xs leading-4 text-quiet">
+            {viewingOlder ? (
+              <>
+                Showing {formatSnapshotShort(viewing.createdAt, viewing.label)} ·{" "}
+                <button
+                  type="button"
+                  className="text-primary hover:underline"
+                  onClick={() => viewSnapshot(null)}
+                >
+                  Latest
+                </button>
+              </>
+            ) : (
+              `Scraped ${formatRelative(viewing.createdAt, viewing.label)}`
+            )}
+          </p>
+        )}
+      </div>
+
+      <div className="mt-7">
+        {scraping ? (
+          <Button variant="outline" size="lg" className="w-full" onClick={scraper.stop}>
+            Stop
+          </Button>
+        ) : (
+          <Button size="lg" className="w-full" onClick={() => void scraper.start()}>
+            Scrape now
+          </Button>
+        )}
+      </div>
+
+      {rows.length > 0 && (
+        <div className="mt-8">
+          <PriceList rows={rows} gameId={gameId} title="Prices" />
+        </div>
+      )}
+
+      {hiddenLarge > 0 || (isMl && showLarge) ? (
+        <div className="mt-2 flex justify-center">
+          <Button
+            variant="quiet"
+            size="sm"
+            onClick={() => setLargeFor(showLarge ? null : listKey)}
+          >
+            {showLarge ? "Smaller packs only" : `Show ${hiddenLarge} larger packs`}
+          </Button>
+        </div>
+      ) : null}
+
+      {snapshots.length > 0 && (
+        <div className="mt-6">
+          <Group>
+            {snapshots.length >= 2 && (
+              <Row
+                label="Changes"
+                detail="Since the previous scrape"
+                to={`/seller/${sellerId}/compare?gameId=${gameId}`}
+              />
+            )}
+            <Row
+              label="Past scrapes"
+              value={String(snapshots.length)}
+              onClick={() => setHistoryDialog(true)}
+            />
+          </Group>
+        </div>
+      )}
+
+      <div
+        className="mt-8 flex flex-wrap justify-center gap-2"
+        onMouseLeave={() => !busy && setConfirmRemove(false)}
+      >
+        <Button
+          variant="text"
+          size="sm"
+          render={<a href={sellerStoreUrl(sellerId)} target="_blank" rel="noopener noreferrer" />}
+        >
+          Open on Kaleoz
+        </Button>
+        {confirmRemove ? (
+          <Button variant="danger" size="sm" disabled={busy} onClick={() => void remove()}>
+            Remove {seller.name}
+          </Button>
+        ) : (
+          <Button
+            variant="quiet"
+            size="sm"
+            disabled={scraping}
+            onClick={() => setConfirmRemove(true)}
+          >
+            Remove seller
+          </Button>
+        )}
+      </div>
+
+      <OptionDialog
+        open={gameDialog}
+        onOpenChange={setGameDialog}
+        title="Game"
+        options={games.map((game) => ({ id: game.id, label: game.name }))}
+        value={gameId}
+        onSelect={(id) => setGame(id)}
+        empty="This seller lists no games."
       />
 
-      <div className="space-y-8">
-        <div className="flex flex-wrap items-start justify-between gap-6">
-          <div className="space-y-4">
-            <Button
-              variant="ghost"
-              size="sm"
-              className="-ml-2 gap-2 text-muted-foreground"
-              render={<Link to="/" />}
-            >
-              <ArrowLeft className="size-4" />
-              All sellers
-            </Button>
-
-            <div>
-              <p className="font-mono text-xs tracking-[0.3em] text-primary uppercase">
-                Seller {seller.sellerId}
-              </p>
-              <h1 className="font-display mt-2 text-4xl font-bold tracking-tight sm:text-5xl">
-                {seller.name}
-              </h1>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {viewingSnapshotId && viewingSnapshot && (
-              <Badge variant="secondary" className="gap-1.5 px-3 py-1 text-sm">
-                <History className="size-3.5" />
-                Viewing archive
-              </Badge>
-            )}
-            {isComplete && !viewingSnapshotId && (
-              <Badge className="gap-1.5 px-3 py-1 text-sm">
-                <History className="size-3.5" />
-                In history
-              </Badge>
-            )}
-            <a
-              href={sellerStoreUrl(seller.sellerId)}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 rounded-full border border-border px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary"
-            >
-              Kaleoz
-              <ExternalLink className="size-3.5" />
-            </a>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="text-muted-foreground hover:text-destructive"
-              onClick={() => void handleRemove()}
-              disabled={!canManage || isRunning || isPaused}
-            >
-              <Trash2 className="size-4" />
-              Remove
-            </Button>
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-4 rounded-3xl border border-border/70 bg-card/50 p-5 backdrop-blur lg:flex-row lg:items-center lg:justify-between">
-          <div className="min-w-0 space-y-3">
-            <div className="flex items-center gap-3">
-              <div className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-                <Gamepad2 className="size-5" />
-              </div>
-              <div className="min-w-0">
-                <p className="font-mono text-[10px] tracking-[0.25em] text-muted-foreground uppercase">
-                  {usingAlternateGame ? "Custom game" : "Default game"}
-                </p>
-                <p className="font-display truncate text-xl font-bold tracking-tight sm:text-2xl">
-                  {activeGameName}
-                </p>
-                <p className="text-sm text-muted-foreground">
-                  {totalPages} page{totalPages === 1 ? "" : "s"} on Kaleoz
-                </p>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              {quickGames.map((game) => {
-                const isActive = gameId === game.id
-                const isAvailable = sellerHasGame(game.id)
-
-                return (
-                  <Button
-                    key={game.id}
-                    type="button"
-                    size="sm"
-                    variant={isActive ? "default" : "outline"}
-                    className={
-                      isActive
-                        ? "shadow-[0_0_20px_-6px_color-mix(in_srgb,#ff7670_60%,transparent)]"
-                        : ""
-                    }
-                    disabled={!isAvailable || showOverlay || gamesLoading}
-                    title={
-                      game.id === PGR_GAME_ID ? PGR_GAME_NAME : DEFAULT_GAME_NAME
-                    }
-                    onClick={() => selectGame(game.id)}
-                  >
-                    {game.label}
-                  </Button>
-                )
-              })}
-            </div>
-
-            {usingAlternateGame && (
-              <Select
-                value={gameId}
-                onValueChange={(value) => value && selectGame(value)}
-                disabled={
-                  gamesLoading || isRunning || isPaused || games.length === 0
-                }
-              >
-                <SelectTrigger className="h-11 w-full max-w-md">
-                  <span className="truncate text-left">
-                    {gamesLoading ? "Loading games…" : activeGameName}
-                  </span>
-                </SelectTrigger>
-                <SelectContent className="max-h-72">
-                  {games.map((game) => (
-                    <SelectItem key={game.id} value={game.id}>
-                      {game.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            {isMobileLegends && !showGamePicker ? (
-              <Button
-                variant="outline"
-                className="h-12 px-6"
-                onClick={() => setShowGamePicker(true)}
-                disabled={showOverlay || gamesLoading}
-              >
-                Choose another game
-              </Button>
-            ) : (
-              <Button
-                variant="ghost"
-                className="h-12 px-4 text-muted-foreground"
-                onClick={() => selectGame(DEFAULT_GAME_ID)}
-                disabled={showOverlay || gamesLoading}
-              >
-                Back to Mobile Legends
-              </Button>
-            )}
-
-            <Button
-              size="lg"
-              onClick={() => void start()}
-              disabled={!canManage || showOverlay}
-              className="h-12 gap-2 px-8 text-base font-semibold shadow-[0_0_32px_-8px_color-mix(in_srgb,#ff7670_70%,transparent)]"
-            >
-              <Zap className="size-4" />
-              {data.length > 0 && !showOverlay ? "Scrape again" : "Start scraping"}
-            </Button>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="font-display text-2xl font-bold tracking-tight">
-              Deals
-            </h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Estimated card total = (listed + €0.22) ÷ 0.956 · scrapes auto-save to history
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              variant="outline"
-              size="lg"
-              className="gap-2"
-              render={<Link to={`/market?gameId=${gameId}`} />}
-            >
-              <Scale className="size-4" />
-              Compare sellers
-            </Button>
-            <Button
-              variant="outline"
-              size="lg"
-              className="gap-2"
-              render={<Link to={`/seller/${sellerId}/compare?gameId=${gameId}`} />}
-            >
-              <GitCompareArrows className="size-4" />
-              Compare history
-            </Button>
-          </div>
-        </div>
-
-        {viewingSnapshot && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/25 bg-primary/5 px-4 py-3">
-            <p className="text-sm">
-              <span className="text-muted-foreground">Showing saved scrape · </span>
-              <span className="font-medium">
-                {formatSnapshotParts(viewingSnapshot.createdAt, viewingSnapshot.label).long}
-              </span>
-            </p>
-            <div className="flex flex-wrap gap-2">
-              <Button
-                variant="destructive"
-                size="sm"
-                className="gap-1.5"
-                disabled={!canManage || Boolean(snapshotDeletingId)}
-                onClick={() =>
-                  viewingSnapshotId &&
-                  void handleDeleteSnapshot(viewingSnapshotId)
-                }
-              >
-                <Trash2 className="size-3.5" />
-                Delete
-              </Button>
-              <Button variant="ghost" size="sm" onClick={clearSnapshotView}>
-                Exit archive
-              </Button>
-            </div>
-          </div>
-        )}
-
-        {showHistoryStrip && (
-          <SnapshotHistoryStrip
-            snapshots={snapshots}
-            selectedId={viewingSnapshotId}
-            loadingId={snapshotLoadingId}
-            deletingId={snapshotDeletingId}
-            onSelect={(id) => void handleViewSnapshot(id)}
-            onDelete={(id) => void handleDeleteSnapshot(id)}
-          />
-        )}
-
-        {sourceDeals.length > 0 && (
-          <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-border/60 bg-muted/20 px-4 py-3">
-            {displayIsMobileLegends && (
-              <>
-                <Badge variant="secondary" className="gap-1.5 px-3 py-1">
-                  <Globe className="size-3.5" />
-                  Global only
-                </Badge>
-                {hiddenRegionalDeals > 0 && (
-                  <span className="text-sm text-muted-foreground">
-                    {hiddenRegionalDeals} regional listing
-                    {hiddenRegionalDeals === 1 ? "" : "s"} hidden
-                  </span>
-                )}
-              </>
-            )}
-
-            {displayIsMobileLegends && globalDeals.length > 0 && (
-              <>
-                <Badge variant="secondary" className="gap-1.5 px-3 py-1">
-                  <Filter className="size-3.5" />
-                  {showLargeMlPacks
-                    ? `Up to ${ML_EXPANDED_MAX_DIAMONDS.toLocaleString()} diamonds`
-                    : `Up to ${ML_DEFAULT_MAX_DIAMONDS.toLocaleString()} diamonds`}
-                </Badge>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setShowLargeMlPacks((value) => !value)}
-                >
-                  {showLargeMlPacks
-                    ? "Smaller packs only"
-                    : `Show up to ${ML_EXPANDED_MAX_DIAMONDS.toLocaleString()}`}
-                </Button>
-                {hiddenMlDeals > 0 && (
-                  <span className="text-sm text-muted-foreground">
-                    {hiddenMlDeals} large pack{hiddenMlDeals === 1 ? "" : "s"} hidden
-                    {showLargeMlPacks ? " (5,000+ never shown)" : ""}
-                  </span>
-                )}
-              </>
-            )}
-          </div>
-        )}
-
-        <DiamondCardGrid
-          data={displayedDeals}
-          gameId={displayGameId}
-          hasHistory={snapshots.length > 0}
-        />
-      </div>
-    </>
+      <OptionDialog
+        open={historyDialog}
+        onOpenChange={setHistoryDialog}
+        title="Past scrapes"
+        options={snapshots.map((entry) => ({
+          id: String(entry.id),
+          label: formatSnapshotShort(entry.createdAt, entry.label),
+          detail: formatRelative(entry.createdAt, entry.label),
+        }))}
+        value={viewingId === null ? null : String(viewingId)}
+        onSelect={(id) =>
+          viewSnapshot(snapshots[0] && String(snapshots[0].id) === id ? null : id)
+        }
+        onDelete={removeScrape}
+        busy={busy}
+      />
+    </div>
   )
 }

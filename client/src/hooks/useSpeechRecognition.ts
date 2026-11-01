@@ -33,12 +33,8 @@ function getSpeechRecognition() {
 
 export function useSpeechRecognition(onTranscript: (text: string) => void) {
   const [listening, setListening] = useState(false)
-  const [supported, setSupported] = useState(false)
+  const [supported] = useState(() => Boolean(getSpeechRecognition()))
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null)
-
-  useEffect(() => {
-    setSupported(Boolean(getSpeechRecognition()))
-  }, [])
 
   const stop = useCallback(() => {
     recognitionRef.current?.stop()

@@ -28,10 +28,7 @@ const ACTIVE_SESSION_KEY = "goscrape_active_session_id"
 interface ChatContextValue {
   messages: ChatMessage[]
   isLoading: boolean
-  widgetOpen: boolean
-  setWidgetOpen: (open: boolean) => void
   sendMessage: (text: string) => Promise<void>
-  clearMessages: () => Promise<void>
   executeAction: (action: ChatAction) => void
   pageContext: PageContext
   sessionId: string | null
@@ -40,7 +37,6 @@ interface ChatContextValue {
   loadSession: (sessionId: string) => Promise<void>
   startNewChat: () => Promise<void>
   removeSession: (sessionId: string) => Promise<void>
-  refreshSessions: () => Promise<void>
 }
 
 const ChatContext = createContext<ChatContextValue | null>(null)
@@ -52,18 +48,9 @@ function newId() {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`
 }
 
-function welcomeMessage(): ChatMessage {
-  return {
-    id: "welcome",
-    role: "assistant",
-    content:
-      "Hi! I'm your goscrape assistant. Ask me about sellers, snapshots, best deals, pack combos, or price changes — I can pull live data, do the math, and open the right page for you.",
-  }
-}
-
 function inferPage(pathname: string): PageContext["page"] {
-  if (pathname === "/market") return "market"
-  if (pathname === "/chat") return "chat"
+  if (pathname === "/" || pathname === "/market") return "market"
+  if (pathname === "/ask" || pathname === "/chat") return "chat"
   if (pathname.endsWith("/compare")) return "compare"
   if (pathname.startsWith("/seller/")) return "seller"
   return "home"
@@ -71,11 +58,13 @@ function inferPage(pathname: string): PageContext["page"] {
 
 export function useRegisterPageContext(extras: Partial<PageContext>) {
   const setExtras = useContext(PageExtrasContext)
+  // Compared by content, so screens can pass a fresh object each render.
+  const key = JSON.stringify(extras)
 
   useEffect(() => {
-    setExtras(extras)
+    setExtras(JSON.parse(key) as Partial<PageContext>)
     return () => setExtras({})
-  }, [extras, setExtras])
+  }, [key, setExtras])
 }
 
 export function ChatProvider({ children }: { children: ReactNode }) {
@@ -86,9 +75,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [searchParams] = useSearchParams()
   const [pageExtras, setPageExtras] = useState<Partial<PageContext>>({})
 
-  const [messages, setMessages] = useState<ChatMessage[]>([welcomeMessage()])
+  const [messages, setMessages] = useState<ChatMessage[]>([])
   const [isLoading, setIsLoading] = useState(false)
-  const [widgetOpen, setWidgetOpen] = useState(false)
   const [sessionId, setSessionId] = useState<string | null>(() =>
     localStorage.getItem(ACTIVE_SESSION_KEY),
   )
@@ -123,7 +111,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   )
 
   const refreshSessions = useCallback(async () => {
-    if (!canManage) { setSessionsLoading(false); return }
+    if (!canManage) {
+      setSessionsLoading(false)
+      return
+    }
     setSessionsLoading(true)
     try {
       setSessions(await fetchChatSessions())
@@ -140,11 +131,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       const payload = await fetchChatSession(nextSessionId)
       setSessionId(nextSessionId)
       localStorage.setItem(ACTIVE_SESSION_KEY, nextSessionId)
-      setMessages(
-        payload.messages.length > 0 ? payload.messages : [welcomeMessage()],
-      )
+      setMessages(payload.messages)
     } catch (error) {
-      toast.error("Could not load chat", {
+      toast.error("Could not load that chat", {
         description: (error as Error).message,
       })
     } finally {
@@ -157,10 +146,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       const session = await createChatSession()
       setSessionId(session.id)
       localStorage.setItem(ACTIVE_SESSION_KEY, session.id)
-      setMessages([welcomeMessage()])
+      setMessages([])
       await refreshSessions()
     } catch (error) {
-      toast.error("Could not start new chat", {
+      toast.error("Could not start a new chat", {
         description: (error as Error).message,
       })
     }
@@ -173,16 +162,14 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!canManage || !sessionId) return
     void loadSession(sessionId)
-  }, [canManage]) // eslint-disable-line react-hooks/exhaustive-deps -- load stored session after admin access is known
+  }, [canManage]) // eslint-disable-line react-hooks/exhaustive-deps -- load the stored chat once access is known
 
   const executeAction = useCallback(
     (action: ChatAction) => {
       if (action.type === "navigate") {
         const currentPath = `${location.pathname}${location.search}`
         if (isSameAppDestination(currentPath, action.path)) return
-
         navigate(action.path)
-        toast.success(action.label)
       }
     },
     [location.pathname, location.search, navigate],
@@ -203,9 +190,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       setIsLoading(true)
 
       try {
-        const history = [...messages, userMessage]
-          .filter((m) => m.id !== "welcome")
-          .map((m) => ({ role: m.role, content: m.content }))
+        const history = [...messages, userMessage].map((m) => ({
+          role: m.role,
+          content: m.content,
+        }))
 
         const { message, actions, sessionId: nextSessionId } =
           await sendChatMessage(history, pageContext, sessionId)
@@ -226,14 +214,6 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         ])
 
         void refreshSessions()
-
-        const navAction = actions.find((action) => action.type === "navigate")
-        if (navAction) {
-          const currentPath = `${location.pathname}${location.search}`
-          if (!isSameAppDestination(currentPath, navAction.path)) {
-            executeAction(navAction)
-          }
-        }
       } catch (error) {
         const errMsg =
           error instanceof Error ? error.message : "Something went wrong"
@@ -242,55 +222,40 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           {
             id: newId(),
             role: "assistant",
-            content: `Sorry, I hit an error: ${errMsg}`,
+            content: `Sorry, that didn't work: ${errMsg}`,
           },
         ])
       } finally {
         setIsLoading(false)
       }
     },
-    [
-      executeAction,
-      isLoading,
-      location.pathname,
-      location.search,
-      messages,
-      pageContext,
-      refreshSessions,
-      sessionId,
-    ],
+    [isLoading, messages, pageContext, refreshSessions, sessionId],
   )
-
-  const clearMessages = useCallback(async () => {
-    await startNewChat()
-  }, [startNewChat])
 
   const removeSession = useCallback(
     async (targetSessionId: string) => {
       try {
         await deleteChatSession(targetSessionId)
         if (sessionId === targetSessionId) {
-          await startNewChat()
+          setSessionId(null)
+          localStorage.removeItem(ACTIVE_SESSION_KEY)
+          setMessages([])
         }
         await refreshSessions()
-        toast.success("Chat deleted")
       } catch (error) {
-        toast.error("Could not delete chat", {
+        toast.error("Could not delete that chat", {
           description: (error as Error).message,
         })
       }
     },
-    [refreshSessions, sessionId, startNewChat],
+    [refreshSessions, sessionId],
   )
 
   const value = useMemo(
     () => ({
       messages,
       isLoading,
-      widgetOpen,
-      setWidgetOpen,
       sendMessage,
-      clearMessages,
       executeAction,
       pageContext,
       sessionId,
@@ -299,14 +264,11 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       loadSession,
       startNewChat,
       removeSession,
-      refreshSessions,
     }),
     [
       messages,
       isLoading,
-      widgetOpen,
       sendMessage,
-      clearMessages,
       executeAction,
       pageContext,
       sessionId,
@@ -315,7 +277,6 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       loadSession,
       startNewChat,
       removeSession,
-      refreshSessions,
     ],
   )
 

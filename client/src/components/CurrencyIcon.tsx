@@ -1,47 +1,38 @@
-import { Package } from "lucide-react"
+import { Gem } from "lucide-react"
 import { getGameCurrencyIconUrl } from "@/lib/gameConfig"
-import { DEFAULT_GAME_ID } from "@/types"
+import { cn } from "@/lib/utils"
 
-interface CurrencyIconProps {
-  gameId?: string
-  src?: string | null
-  size?: "xs" | "sm" | "md" | "lg" | "xl" | "2xl" | "hero"
-  className?: string
-}
-
-const SIZE_CLASS = {
-  xs: "size-3.5",
+const SIZE = {
   sm: "size-4",
-  md: "size-8",
-  lg: "size-10",
-  xl: "size-12",
-  "2xl": "size-14",
-  hero: "size-16",
+  md: "size-5",
+  lg: "size-6",
+  xl: "size-10",
 } as const
 
 export function CurrencyIcon({
-  gameId = DEFAULT_GAME_ID,
-  src,
-  size = "sm",
-  className = "",
-}: CurrencyIconProps) {
-  const iconUrl = src ?? getGameCurrencyIconUrl(gameId)
-  const sizeClass = SIZE_CLASS[size]
-
-  if (!iconUrl) {
+  gameId,
+  size = "md",
+  className,
+}: {
+  gameId: string
+  size?: keyof typeof SIZE
+  className?: string
+}) {
+  const url = getGameCurrencyIconUrl(gameId)
+  if (!url) {
     return (
-      <Package
-        className={`${sizeClass} shrink-0 text-primary/70 ${className}`}
+      <Gem
         aria-hidden
+        className={cn(SIZE[size], "shrink-0 text-muted-foreground", className)}
+        strokeWidth={1.75}
       />
     )
   }
-
   return (
     <img
-      src={iconUrl}
+      src={url}
       alt=""
-      className={`${sizeClass} shrink-0 object-contain ${className}`}
+      className={cn(SIZE[size], "shrink-0 object-contain", className)}
       loading="lazy"
       decoding="async"
     />

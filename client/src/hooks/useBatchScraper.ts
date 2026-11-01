@@ -51,8 +51,11 @@ export function useBatchScraper(gameId: string, gameName: string) {
           }))
         : await Promise.all(
             targets.map(async (target) => {
-              const meta = await fetchSellerMeta(target.sellerId, gameId)
-              return { sellerId: target.sellerId, totalPages: meta.totalPages }
+              // A seller without this game is skipped instead of failing the run.
+              const totalPages = await fetchSellerMeta(target.sellerId, gameId)
+                .then((meta) => meta.totalPages)
+                .catch(() => 0)
+              return { sellerId: target.sellerId, totalPages }
             }),
           )
 

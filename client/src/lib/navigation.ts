@@ -1,6 +1,12 @@
+const ALIASES: Record<string, string> = {
+  "/market": "/",
+  "/chat": "/ask",
+}
+
 export function normalizeAppPath(path: string) {
   const raw = path.startsWith("http") ? new URL(path).pathname + new URL(path).search : path
   const url = new URL(raw.startsWith("/") ? raw : `/${raw}`, "http://local")
+  const pathname = ALIASES[url.pathname] ?? url.pathname
 
   const sorted = [...url.searchParams.entries()].sort(([a], [b]) =>
     a.localeCompare(b),
@@ -9,7 +15,7 @@ export function normalizeAppPath(path: string) {
     ? `?${new URLSearchParams(sorted).toString()}`
     : ""
 
-  return `${url.pathname}${search}`
+  return `${pathname}${search}`
 }
 
 export function isSameAppDestination(current: string, target: string) {
@@ -23,18 +29,10 @@ export function isSameAppDestination(current: string, target: string) {
 
   if (currentUrl.pathname !== targetUrl.pathname) return false
 
-  if (currentUrl.pathname === "/market") {
+  if (currentUrl.pathname === "/" || currentUrl.pathname.startsWith("/seller/")) {
     return (
       currentUrl.searchParams.get("gameId") ===
       targetUrl.searchParams.get("gameId")
-    )
-  }
-
-  if (currentUrl.pathname.startsWith("/seller/")) {
-    return (
-      currentUrl.pathname === targetUrl.pathname &&
-      currentUrl.searchParams.get("gameId") ===
-        targetUrl.searchParams.get("gameId")
     )
   }
 
