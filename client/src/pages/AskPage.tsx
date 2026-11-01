@@ -22,6 +22,7 @@ export function AskPage() {
   const {
     messages,
     isLoading,
+    status,
     sendMessage,
     executeAction,
     sessions,
@@ -47,7 +48,7 @@ export function AskPage() {
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight })
-  }, [messages, isLoading])
+  }, [messages, isLoading, status])
 
   const submit = async () => {
     const text = input.trim()
@@ -185,9 +186,12 @@ export function AskPage() {
               </div>
             ))}
             {isLoading && (
-              <div className="flex items-center gap-2.5 text-sm text-muted-foreground">
+              <div
+                key={status}
+                className="animate-enter flex items-center gap-2.5 text-sm text-muted-foreground"
+              >
                 <Spinner className="size-4" />
-                Thinking…
+                {status}
               </div>
             )}
           </div>

@@ -9,6 +9,7 @@ import { Row } from "@/components/Row"
 import { Screen } from "@/components/Screen"
 import { ListSkeleton } from "@/components/Skeleton"
 import { ScreenTopBar } from "@/components/ScreenTopBar"
+import { SortHeader } from "@/components/SortHeader"
 import { Button } from "@/components/ui/button"
 import { useRegisterPageContext } from "@/context/ChatContext"
 import { useSellers } from "@/hooks/useSellers"
@@ -22,6 +23,7 @@ import { formatRelative, formatSnapshotShort, snapshotSortTime } from "@/lib/dat
 import { formatDiamonds, formatEuro, parseQuantity } from "@/lib/format"
 import { getGameCurrencyLabels, isMobileLegendsGame, resolveGameName } from "@/lib/gameConfig"
 import { filterGlobalItems } from "@/lib/regionFilters"
+import { compareNumbers, nextSort, type SortState } from "@/lib/sort"
 import { DEFAULT_GAME_ID, type ComparisonRow } from "@/types"
 import { cn } from "@/lib/utils"
 
@@ -36,6 +38,13 @@ const FILTERS = [
 function changeOf(row: ComparisonRow) {
   return parseChangePercent(row.ppdChange)
 }
+
+function euro(value: string) {
+  const parsed = Number.parseFloat(value)
+  return Number.isNaN(parsed) ? null : parsed
+}
+
+const PACK: SortState = { key: "pack", dir: "asc" }
 
 export function ChangesPage() {
   const { sellerId = "" } = useParams()
@@ -53,6 +62,7 @@ export function ChangesPage() {
   } | null>(null)
   const [rowState, setRowState] = useState<{ key: string; rows: ComparisonRow[] } | null>(null)
   const [filter, setFilter] = useState<Filter>("all")
+  const [sort, setSort] = useState<SortState>(PACK)
   const [picking, setPicking] = useState<"then" | "now" | null>(null)
 
   const thenId = searchParams.get("then") ?? ""
@@ -126,10 +136,31 @@ export function ChangesPage() {
       if (filter === "pricier") return change !== null && change > 0
       return true
     })
-    return list.sort(
-      (a, b) => parseQuantity(a.snapshot2Diamonds) - parseQuantity(b.snapshot2Diamonds),
-    )
-  }, [filter, rows])
+    const quantity = (row: ComparisonRow) => parseQuantity(row.snapshot2Diamonds)
+    const byPack = (a: ComparisonRow, b: ComparisonRow) => compareNumbers("asc", quantity(a), quantity(b))
+    return list.sort((a, b) => {
+      switch (sort.key) {
+        case "then":
+          return compareNumbers(sort.dir, euro(a.snapshot1Price), euro(b.snapshot1Price)) || byPack(a, b)
+        case "now":
+          return compareNumbers(sort.dir, euro(a.snapshot2Price), euro(b.snapshot2Price)) || byPack(a, b)
+        case "change":
+          return compareNumbers(sort.dir, changeOf(a), changeOf(b)) || byPack(a, b)
+        default:
+          return compareNumbers(sort.dir, quantity(a), quantity(b))
+      }
+    })
+  }, [filter, rows, sort])
+
+  const header = (key: string, label: string, align: "left" | "right" = "left") => (
+    <SortHeader
+      label={label}
+      active={sort.key === key}
+      dir={sort.key === key ? sort.dir : "asc"}
+      onClick={() => setSort(nextSort(sort, key))}
+      align={align}
+    />
+  )
 
   const pick = (slot: "then" | "now", id: string) => {
     const params = new URLSearchParams(searchParams)
@@ -258,13 +289,15 @@ export function ChangesPage() {
           )}
         >
           <Group title="By pack" scroll>
-            <div className="hidden items-center gap-4 px-3 pb-2 text-xs font-medium tracking-wide text-quiet uppercase lg:flex">
+            <div className="hidden items-center gap-4 px-3 pb-2 lg:flex">
               <span className="w-12 shrink-0" />
-              <span className="w-44 shrink-0">Pack</span>
-              <span className="min-w-0 flex-1">Listing</span>
-              <span className="w-28 shrink-0 text-right">Then</span>
-              <span className="w-28 shrink-0 text-right">Now</span>
-              <span className="w-28 shrink-0 text-right">Change</span>
+              <span className="w-44 shrink-0">{header("pack", "Pack")}</span>
+              <span className="min-w-0 flex-1 text-xs font-medium tracking-wide text-quiet uppercase">
+                Listing
+              </span>
+              <span className="flex w-28 shrink-0 justify-end">{header("then", "Then", "right")}</span>
+              <span className="flex w-28 shrink-0 justify-end">{header("now", "Now", "right")}</span>
+              <span className="flex w-28 shrink-0 justify-end">{header("change", "Change", "right")}</span>
             </div>
             {shown.length === 0 ? (
               <p className="px-3 py-3 text-base text-muted-foreground">Nothing in this group.</p>

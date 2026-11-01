@@ -35,6 +35,22 @@ interface ChatApiMessage {
   content: string
 }
 
+export interface ChatReply {
+  message: string
+  actions: ChatAction[]
+  sessionId: string | null
+}
+
+/** One line of the streamed answer. */
+type AskLine =
+  | { type: "ping" }
+  | { type: "status"; text: string }
+  | ({ type: "done" } & ChatReply)
+  | { type: "error"; status: number; error: string }
+
+const UNREACHABLE =
+  "Couldn't reach goscrape. Check your connection, and if an ad blocker is on, allow this site."
+
 async function parseError(response: Response) {
   const payload = (await response.json().catch(() => null)) as {
     error?: string
@@ -74,22 +90,75 @@ export async function deleteChatSession(sessionId: string) {
   if (!response.ok) await parseError(response)
 }
 
+/** Reads a response of JSON lines, handing each one over as soon as it arrives. */
+async function readLines(response: Response, onLine: (line: AskLine) => void) {
+  const handle = (raw: string) => {
+    const text = raw.trim()
+    if (!text) return
+    try {
+      onLine(JSON.parse(text) as AskLine)
+    } catch {
+      // A torn line; the next one will be whole.
+    }
+  }
+
+  if (!response.body) {
+    for (const line of (await response.text()).split("\n")) handle(line)
+    return
+  }
+
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ""
+  for (;;) {
+    const { done, value } = await reader.read()
+    buffer += decoder.decode(value, { stream: !done })
+    const lines = buffer.split("\n")
+    buffer = lines.pop() ?? ""
+    for (const line of lines) handle(line)
+    if (done) break
+  }
+  handle(buffer)
+}
+
+/**
+ * Sends the conversation and waits for the answer. The server streams what it
+ * is doing in the meantime ("Reading Elitedias prices…"), which goes to
+ * `onStatus`, so a long answer never looks stuck.
+ */
 export async function sendChatMessage(
   messages: ChatApiMessage[],
   pageContext: PageContext,
   sessionId?: string | null,
-): Promise<{ message: string; actions: ChatAction[]; sessionId: string | null }> {
-  const response = await fetch("/api/chat", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ messages, pageContext, sessionId }),
-  })
-
-  const data = await response.json()
-
-  if (!response.ok) {
-    throw new Error(data.error ?? "Chat request failed")
+  onStatus?: (text: string) => void,
+): Promise<ChatReply> {
+  let response: Response
+  try {
+    response = await fetch("/api/ask", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" },
+      body: JSON.stringify({ messages, pageContext, sessionId }),
+    })
+  } catch {
+    throw new Error(UNREACHABLE)
   }
 
-  return data
+  if (!response.ok) await parseError(response)
+
+  let reply: ChatReply | null = null
+  let failure: string | null = null
+  try {
+    await readLines(response, (line) => {
+      if (line.type === "status") onStatus?.(line.text)
+      else if (line.type === "done") {
+        reply = { message: line.message, actions: line.actions ?? [], sessionId: line.sessionId }
+      } else if (line.type === "error") failure = line.error
+    })
+  } catch {
+    throw new Error("The connection dropped before the answer arrived. Try again.")
+  }
+
+  if (failure) throw new Error(failure)
+  if (!reply) throw new Error("The answer never arrived. Try again.")
+  return reply
 }

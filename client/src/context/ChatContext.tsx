@@ -28,6 +28,8 @@ const ACTIVE_SESSION_KEY = "goscrape_active_session_id"
 interface ChatContextValue {
   messages: ChatMessage[]
   isLoading: boolean
+  /** What the assistant is doing right now, while a reply is on its way. */
+  status: string
   sendMessage: (text: string) => Promise<void>
   executeAction: (action: ChatAction) => void
   pageContext: PageContext
@@ -77,6 +79,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [isLoading, setIsLoading] = useState(false)
+  const [status, setStatus] = useState("Thinking…")
   const [sessionId, setSessionId] = useState<string | null>(() =>
     localStorage.getItem(ACTIVE_SESSION_KEY),
   )
@@ -187,6 +190,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       }
 
       setMessages((prev) => [...prev, userMessage])
+      setStatus("Thinking…")
       setIsLoading(true)
 
       try {
@@ -196,7 +200,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         }))
 
         const { message, actions, sessionId: nextSessionId } =
-          await sendChatMessage(history, pageContext, sessionId)
+          await sendChatMessage(history, pageContext, sessionId, setStatus)
 
         if (nextSessionId && nextSessionId !== sessionId) {
           setSessionId(nextSessionId)
@@ -255,6 +259,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     () => ({
       messages,
       isLoading,
+      status,
       sendMessage,
       executeAction,
       pageContext,
@@ -268,6 +273,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     [
       messages,
       isLoading,
+      status,
       sendMessage,
       executeAction,
       pageContext,

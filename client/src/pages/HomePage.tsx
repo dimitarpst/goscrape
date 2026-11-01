@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react"
 import { Link, useSearchParams } from "react-router-dom"
+import { Avatar } from "@/components/Avatar"
 import { Group } from "@/components/Group"
 import { Hero, type HeroChip } from "@/components/Hero"
 import { Pills } from "@/components/Pills"
@@ -44,6 +45,15 @@ interface MarketResult {
 }
 
 const GAME_KEY = "goscrape_game"
+const SELLERS_OPEN_KEY = "goscrape_sellers_open"
+
+function rememberedSellersOpen() {
+  try {
+    return localStorage.getItem(SELLERS_OPEN_KEY) !== "0"
+  } catch {
+    return true
+  }
+}
 
 function rememberedGame() {
   try {
@@ -87,6 +97,17 @@ export function HomePage() {
   const maxDiamonds = showLarge ? ML_EXPANDED_MAX_DIAMONDS : ML_DEFAULT_MAX_DIAMONDS
 
   const [result, setResult] = useState<MarketResult | null>(null)
+  // The sellers card folds away to give the price grid the room; the choice sticks.
+  const [sellersOpen, setSellersOpen] = useState(rememberedSellersOpen)
+  const toggleSellers = () => {
+    const next = !sellersOpen
+    setSellersOpen(next)
+    try {
+      localStorage.setItem(SELLERS_OPEN_KEY, next ? "1" : "0")
+    } catch {
+      // Private mode: the choice lasts for this visit only.
+    }
+  }
   const gameName = resolveGameName(gameId, result?.data?.gameName)
   const currency = getGameCurrencyLabels(gameId)
   const batch = useBatchScraper(gameId, gameName)
@@ -281,6 +302,15 @@ export function HomePage() {
     )
   }
 
+  // When the card is folded, the sellers still show as a strip of avatars in its title row.
+  const sellerStrip = !sellersOpen && tiles.length > 0 && (
+    <span className="animate-enter flex items-center -space-x-1.5" aria-hidden>
+      {tiles.map((tile) => (
+        <Avatar key={tile.sellerId} name={tile.name} className="size-7 text-xs ring-2 ring-surface" />
+      ))}
+    </span>
+  )
+
   const largeToggle = isMl && rows.length > 0 && (
     <Button variant="quiet" size="sm" onClick={() => setLargeFor(showLarge ? null : gameId)}>
       {showLarge ? "Smaller packs only" : "Show larger packs"}
@@ -351,7 +381,12 @@ export function HomePage() {
     >
       {firstLoad && (
         <>
-          <Group title="Sellers" className="mt-8 lg:mt-0 lg:shrink-0">
+          <Group
+            title="Sellers"
+            className="mt-8 lg:mt-0 lg:shrink-0"
+            collapsed={!sellersOpen}
+            onToggle={toggleSellers}
+          >
             <TilesSkeleton count={Math.max(sellers.length, 2)} />
           </Group>
           <ListSkeleton title="Cheapest by pack" scroll className="mt-4 lg:mt-0" />
@@ -361,7 +396,10 @@ export function HomePage() {
       {tiles.length > 0 && (
         <Group
           title="Sellers"
+          action={sellerStrip || undefined}
           className={cn("mt-8 lg:mt-0 lg:shrink-0", loading && "stale")}
+          collapsed={!sellersOpen}
+          onToggle={toggleSellers}
         >
           <SellerTiles tiles={tiles} className="px-1" />
         </Group>

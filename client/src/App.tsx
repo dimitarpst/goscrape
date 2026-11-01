@@ -16,11 +16,13 @@ function Gate({ children }: { children: React.ReactNode }) {
   if (location.pathname === "/auth") return <AuthPage />
   if (status === "loading") return null
   if (status === "denied") return <SignInPage />
-  // A short fade whenever the screen changes.
+  // The chat is kept outside the fade, so a reply on its way survives a change of screen.
   return (
-    <div key={location.pathname} className="animate-enter">
-      {children}
-    </div>
+    <ChatProvider>
+      <div key={location.pathname} className="animate-enter">
+        {children}
+      </div>
+    </ChatProvider>
   )
 }
 
@@ -29,18 +31,16 @@ function App() {
     <BrowserRouter>
       <AccessProvider>
         <Gate>
-          <ChatProvider>
-            <Routes>
-              <Route path="/" element={<HomePage />} />
-              <Route path="/market" element={<HomePage />} />
-              <Route path="/sellers" element={<SellersPage />} />
-              <Route path="/seller/:sellerId" element={<SellerPage />} />
-              <Route path="/seller/:sellerId/compare" element={<ChangesPage />} />
-              <Route path="/ask" element={<AskPage />} />
-              <Route path="/chat" element={<AskPage />} />
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-          </ChatProvider>
+          <Routes>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/market" element={<HomePage />} />
+            <Route path="/sellers" element={<SellersPage />} />
+            <Route path="/seller/:sellerId" element={<SellerPage />} />
+            <Route path="/seller/:sellerId/compare" element={<ChangesPage />} />
+            <Route path="/ask" element={<AskPage />} />
+            <Route path="/chat" element={<AskPage />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
         </Gate>
       </AccessProvider>
     </BrowserRouter>

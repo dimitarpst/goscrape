@@ -1,5 +1,5 @@
 const axios = require("axios");
-const db = require("./db");
+const defaultDb = require("./db");
 const {
     TOOL_DEFINITIONS,
     createToolRunner,
@@ -16,16 +16,19 @@ const {
 const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
 const DEFAULT_MODEL = "google/gemini-2.5-flash";
 const MAX_TOOL_ROUNDS = 8;
+const HEARTBEAT_MS = 10000;
 
 function formatPageContext(ctx) {
     const lines = [`Page: ${ctx.pathname ?? "/"}${ctx.search ?? ""}`];
 
-    if (ctx.page === "market" || ctx.pathname === "/market") {
-        lines.push("View: Cross-seller market comparison (/market)");
+    if (ctx.page === "market" || ctx.pathname === "/" || ctx.pathname === "/market") {
+        lines.push("View: Home — the whole market, every seller's price per pack");
     } else if (ctx.page === "seller" || ctx.pathname?.startsWith("/seller/")) {
-        lines.push("View: Individual seller deals");
+        lines.push("View: One seller's prices");
     } else if (ctx.page === "compare") {
-        lines.push("View: Snapshot history comparison");
+        lines.push("View: What changed between two scrapes of one seller");
+    } else if (ctx.page === "chat") {
+        lines.push("View: The Ask screen");
     }
 
     if (ctx.sellerId) {
@@ -40,7 +43,7 @@ function formatPageContext(ctx) {
                   .map((name, index) => `${name} (${ctx.selectedSellerIds[index]})`)
                   .join(", ")
             : ctx.selectedSellerIds.join(", ");
-        lines.push(`Selected sellers in comparison (${ctx.selectedSellerIds.length}): ${names}`);
+        lines.push(`Sellers being compared (${ctx.selectedSellerIds.length}): ${names}`);
     }
 
     if (ctx.gameId) {
@@ -69,8 +72,9 @@ You help users understand diamond/RC deals, saved scrape snapshots, price compar
 ## Current user context — USE THIS automatically
 ${formatPageContext(ctx)}
 
-When the user is on /market, default to their **selected sellers** and **game** from context — do not ask which sellers unless they explicitly want different ones.
+When the user is on Home, default to the **sellers being compared** and the **game** from context — do not ask which sellers unless they explicitly want different ones.
 When the user is on a seller page, default to **that seller** and **that game** unless they ask about others.
+When the user names a seller, look its ID up with list_sellers and use that seller's latest snapshot (find_best_deals or get_snapshot).
 
 ## Critical behavior — follow every time
 1. **Always answer the question with real numbers** (€ totals, €/unit, savings, recommendation) in your message. Never reply with only navigation or "I'll take you there."
@@ -78,21 +82,22 @@ When the user is on a seller page, default to **that seller** and **that game** 
 3. The user wants **both**: a full written answer **and** navigation when relevant — in the **same turn**.
 4. If they are already on the right page, still answer fully; navigation is optional when already there.
 5. Be concise but include the math: show each option's total cost, €/unit, which wins, and by how much.
+6. "Best value" means the lowest €/unit. The price shown is what the buyer pays at checkout.
 
 ## Purchase / bundle questions
 When the user asks "should I buy 600 RC or 119+71+28" (or similar):
 - Call compare_purchase_options with each strategy's pack sizes
 - Explain total cost per seller, cheapest option, €/unit if quantities differ
 - Recommend the better buy with exact € savings
-- Then navigate to /market with the relevant gameId and sellers if useful
+- Then navigate to Home with the relevant gameId if useful
 
 ## Known routes
-- / — seller list
-- /market?gameId=525&sellers=2382356,5105106 — cross-seller comparison with selected sellers
-- /seller/{sellerId}?gameId=130 — seller deals & scrape history
-- /seller/{sellerId}?gameId=130&snapshot={id} — view a specific saved snapshot
-- /seller/{sellerId}/compare?gameId=130&then={olderId}&now={newerId} — price comparison
-- /chat — full-page AI chat`;
+- /?gameId=130 — Home: every seller's price for every pack, cheapest marked
+- /sellers — the list of followed sellers
+- /seller/{sellerId}?gameId=130 — one seller's prices and scrape history
+- /seller/{sellerId}?gameId=130&snapshot={id} — a specific saved snapshot
+- /seller/{sellerId}/compare?gameId=130&then={olderId}&now={newerId} — what changed between two scrapes
+- /ask — this chat`;
 
     if (preloadedData) {
         prompt += `\n\n## Preloaded calculation (already fetched — use these exact numbers in your answer)
@@ -102,7 +107,10 @@ ${JSON.stringify(preloadedData, null, 2)}`;
     return prompt;
 }
 
-async function callOpenRouter(messages, apiKey, model, options = {}) {
+/** One round trip to OpenRouter. Returns the assistant message. */
+async function completeWithOpenRouter(messages, options = {}) {
+    const apiKey = process.env.OPENROUTER_API_KEY;
+    const model = process.env.OPENROUTER_MODEL || DEFAULT_MODEL;
     const payload = {
         model,
         messages,
@@ -118,7 +126,7 @@ async function callOpenRouter(messages, apiKey, model, options = {}) {
         headers: {
             Authorization: `Bearer ${apiKey}`,
             "Content-Type": "application/json",
-            "HTTP-Referer": "http://localhost:3000",
+            "HTTP-Referer": process.env.PUBLIC_ORIGIN || "http://localhost:3000",
             "X-Title": "goscrape"
         },
         timeout: 120000
@@ -138,9 +146,10 @@ function buildMarketNavigateAction(purchaseData, pageContext) {
     const currentUrl = new URL(currentPath || "/", "http://local");
     const targetUrl = new URL(targetPath, "http://local");
 
+    const isHome = (url) => url.pathname === "/" || url.pathname === "/market";
     if (
-        currentUrl.pathname === "/market" &&
-        targetUrl.pathname === "/market" &&
+        isHome(currentUrl) &&
+        isHome(targetUrl) &&
         currentUrl.searchParams.get("gameId") === targetUrl.searchParams.get("gameId")
     ) {
         return null;
@@ -176,7 +185,7 @@ function sessionTitleFromMessage(text) {
     return trimmed.length > 72 ? `${trimmed.slice(0, 72)}…` : trimmed;
 }
 
-async function persistChatExchange(sessionId, userText, assistantText, actions) {
+async function persistChatExchange(db, sessionId, userText, assistantText, actions) {
     let activeSessionId = sessionId;
 
     if (!activeSessionId) {
@@ -196,17 +205,56 @@ async function persistChatExchange(sessionId, userText, assistantText, actions) 
     return activeSessionId;
 }
 
-async function handleChat(body) {
-    const apiKey = process.env.OPENROUTER_API_KEY;
-    if (!apiKey) {
-        const error = new Error(
-            "OPENROUTER_API_KEY is not set. Add it to your .env file."
-        );
+/** What the user sees while a tool runs, e.g. "Reading Elitedias prices…". */
+function describeToolCall(name, args, pageContext) {
+    const ctx = pageContext ?? {};
+    const names = new Map();
+    (ctx.selectedSellerIds ?? []).forEach((id, index) => {
+        const label = ctx.selectedSellerNames?.[index];
+        if (label) names.set(String(id), label);
+    });
+    if (ctx.sellerId && ctx.sellerName) names.set(String(ctx.sellerId), ctx.sellerName);
+    const seller = args?.sellerId ? names.get(String(args.sellerId)) : null;
+
+    switch (name) {
+        case "get_app_overview":
+            return "Looking over your sellers…";
+        case "list_sellers":
+            return "Listing your sellers…";
+        case "list_snapshots":
+            return seller ? `Finding ${seller}'s scrapes…` : "Finding past scrapes…";
+        case "get_snapshot":
+            return "Reading a scrape…";
+        case "compare_snapshots":
+            return "Comparing two scrapes…";
+        case "find_best_deals":
+            return seller ? `Reading ${seller}'s prices…` : "Finding the best deals…";
+        case "compare_sellers_cross":
+            return "Comparing sellers…";
+        case "compare_purchase_options":
+            return "Pricing the options…";
+        default:
+            return null;
+    }
+}
+
+/**
+ * Answer one chat turn. `options.complete` makes the model call (OpenRouter by
+ * default), `options.db` stores the exchange and `options.onStatus` hears a
+ * short line whenever a tool runs, so the screen can say what is happening.
+ */
+async function handleChat(body, options = {}) {
+    const complete = options.complete ?? completeWithOpenRouter;
+    const db = options.db ?? defaultDb;
+    const onStatus = options.onStatus ?? (() => {});
+
+    if (!options.complete && !process.env.OPENROUTER_API_KEY) {
+        const error = new Error("The assistant is not set up yet: OPENROUTER_API_KEY is missing.");
         error.status = 503;
         throw error;
     }
 
-    const { messages, pageContext, sessionId } = body;
+    const { messages, pageContext, sessionId } = body ?? {};
 
     if (!Array.isArray(messages) || messages.length === 0) {
         const error = new Error("messages array is required");
@@ -214,7 +262,6 @@ async function handleChat(body) {
         throw error;
     }
 
-    const model = process.env.OPENROUTER_MODEL || DEFAULT_MODEL;
     const actions = [];
     const lastUserMessage = [...messages].reverse().find((m) => m.role === "user");
     const userText = lastUserMessage?.content ?? "";
@@ -228,6 +275,7 @@ async function handleChat(body) {
         let activeSessionId = null;
         try {
             activeSessionId = await persistChatExchange(
+                db,
                 sessionId,
                 userText,
                 purchaseResult.message,
@@ -257,7 +305,7 @@ async function handleChat(body) {
     let hadToolResults = false;
 
     for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
-        assistantMessage = await callOpenRouter(conversation, apiKey, model);
+        assistantMessage = await complete(conversation);
 
         if (!assistantMessage.tool_calls?.length) {
             break;
@@ -277,6 +325,9 @@ async function handleChat(body) {
                 args = {};
             }
 
+            const status = describeToolCall(toolCall.function.name, args, pageContext);
+            if (status) onStatus(status);
+
             let result;
             try {
                 result = await runTool(toolCall.function.name, args);
@@ -292,6 +343,7 @@ async function handleChat(body) {
                 content: JSON.stringify(result)
             });
         }
+        onStatus("Writing the answer…");
     }
 
     let message = assistantMessage?.content?.trim() || "";
@@ -303,9 +355,7 @@ async function handleChat(body) {
                 "Write the full answer now using the tool results. Include € totals, €/unit, which option wins, and savings. Do not say only that you will navigate."
         });
 
-        const synthesis = await callOpenRouter(conversation, apiKey, model, {
-            tool_choice: "none"
-        });
+        const synthesis = await complete(conversation, { tool_choice: "none" });
         message = synthesis?.content?.trim() || message;
     }
 
@@ -317,6 +367,7 @@ async function handleChat(body) {
     let activeSessionId = null;
     try {
         activeSessionId = await persistChatExchange(
+            db,
             sessionId,
             userText,
             message || "I couldn't generate a response.",
@@ -333,4 +384,45 @@ async function handleChat(body) {
     };
 }
 
-module.exports = { handleChat };
+/**
+ * The Express handler for a chat turn. The answer can take a minute, so the
+ * response starts at once and stays alive: one JSON object per line, a ping
+ * every few seconds, a status line whenever a tool runs, then the answer (or
+ * the error) as the last line.
+ */
+function createAskHandler(options = {}) {
+    const heartbeatMs = options.heartbeatMs ?? HEARTBEAT_MS;
+    return async function askHandler(req, res) {
+        res.status(200);
+        res.set("Content-Type", "application/x-ndjson; charset=utf-8");
+        res.set("Cache-Control", "no-store");
+        res.set("X-Accel-Buffering", "no");
+        res.flushHeaders();
+
+        const send = (payload) => {
+            if (res.writableEnded || res.destroyed) return;
+            res.write(`${JSON.stringify(payload)}\n`);
+        };
+        const heartbeat = setInterval(() => send({ type: "ping" }), heartbeatMs);
+        res.on("close", () => clearInterval(heartbeat));
+
+        try {
+            const result = await handleChat(req.body, {
+                ...options,
+                onStatus: (text) => send({ type: "status", text })
+            });
+            send({ type: "done", ...result });
+        } catch (error) {
+            const status = error.status || 500;
+            if (status >= 500) {
+                console.error("Chat error:", error.message);
+            }
+            send({ type: "error", status, error: error.message });
+        } finally {
+            clearInterval(heartbeat);
+            res.end();
+        }
+    };
+}
+
+module.exports = { handleChat, createAskHandler, describeToolCall, buildSystemPrompt };

@@ -1,10 +1,12 @@
-import type { ReactNode } from "react"
+import { useMemo, useState, type ReactNode } from "react"
 import { ArrowUpRight } from "lucide-react"
 import { Avatar } from "@/components/Avatar"
 import { Group } from "@/components/Group"
+import { SortHeader } from "@/components/SortHeader"
 import { Thumb } from "@/components/Thumb"
-import { formatDiamonds, formatEuro, formatPpd } from "@/lib/format"
+import { formatDiamonds, formatEuro, formatPpd, parsePpd, parseQuantity } from "@/lib/format"
 import { getGameCurrencyLabels } from "@/lib/gameConfig"
+import { compareNumbers, compareStrings, nextSort, type SortState } from "@/lib/sort"
 import { cn } from "@/lib/utils"
 
 export interface PriceRowData {
@@ -34,9 +36,17 @@ const COLS = {
   price: "shrink-0 text-right lg:w-44",
 }
 
+const PACK: SortState = { key: "pack", dir: "asc" }
+
+function price(row: PriceRowData) {
+  const parsed = Number.parseFloat(row.price)
+  return Number.isNaN(parsed) ? null : parsed
+}
+
 /**
  * One row per pack. The pack size and the price you pay lead; the price per
- * unit is small print. On wide screens the row spreads into labelled columns.
+ * unit is small print. On wide screens the row spreads into labelled columns,
+ * and the labels sort the list.
  */
 export function PriceList({
   rows,
@@ -59,19 +69,58 @@ export function PriceList({
   const hasOthers = rows.some((row) => row.others !== undefined)
   const hasDetail = !hasSellers && rows.some((row) => row.detail)
 
+  const [sort, setSort] = useState<SortState>(PACK)
+  const sorted = useMemo(() => {
+    const quantity = (row: PriceRowData) => parseQuantity(row.quantity)
+    const byPack = (a: PriceRowData, b: PriceRowData) => compareNumbers("asc", quantity(a), quantity(b))
+    return [...rows].sort((a, b) => {
+      switch (sort.key) {
+        case "seller":
+          return compareStrings(sort.dir, a.seller, b.seller) || byPack(a, b)
+        case "value":
+          return compareNumbers(sort.dir, parsePpd(a.pricePerUnit), parsePpd(b.pricePerUnit)) || byPack(a, b)
+        case "price":
+          return compareNumbers(sort.dir, price(a), price(b)) || byPack(a, b)
+        default:
+          return compareNumbers(sort.dir, quantity(a), quantity(b))
+      }
+    })
+  }, [rows, sort])
+
+  const header = (key: string, label: string, align: "left" | "right" = "left") => (
+    <SortHeader
+      label={label}
+      active={sort.key === key}
+      dir={sort.key === key ? sort.dir : "asc"}
+      onClick={() => setSort(nextSort(sort, key))}
+      align={align}
+    />
+  )
+
   return (
     <Group title={title} action={action} scroll={scroll} className={className}>
-      <div className="hidden items-center gap-4 px-3 pb-2 text-xs font-medium tracking-wide text-quiet uppercase lg:flex">
+      <div className="hidden items-center gap-4 px-3 pb-2 lg:flex">
         <span className="w-12 shrink-0" />
-        <span className={COLS.pack}>Pack</span>
-        {hasSellers && <span className={COLS.seller}>Cheapest at</span>}
-        {hasDetail && <span className={COLS.others}>Listing</span>}
-        {hasOthers && <span className={COLS.others}>Elsewhere</span>}
-        <span className={COLS.price}>You pay</span>
+        <span className={COLS.pack}>{header("pack", "Pack")}</span>
+        {hasSellers && <span className={COLS.seller}>{header("seller", "Cheapest at")}</span>}
+        {hasDetail && (
+          <span className={cn(COLS.others, "text-xs font-medium tracking-wide text-quiet uppercase")}>
+            Listing
+          </span>
+        )}
+        {hasOthers && (
+          <span className={cn(COLS.others, "text-xs font-medium tracking-wide text-quiet uppercase")}>
+            Elsewhere
+          </span>
+        )}
+        <span className={cn(COLS.price, "flex items-center justify-end gap-3")}>
+          {header("value", currency.perUnitLabel, "right")}
+          {header("price", "You pay", "right")}
+        </span>
         <span className="w-5 shrink-0" />
       </div>
 
-      {rows.map((row) => {
+      {sorted.map((row) => {
         const small = row.seller ?? row.detail
         const Tag = row.url ? "a" : "div"
         return (

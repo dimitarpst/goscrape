@@ -6,7 +6,7 @@ const path = require("path");
 const { JSDOM } = require("jsdom");
 const { calculateCheckoutPrice } = require("./checkoutPricing");
 const db = require("./db");
-const { handleChat } = require("./chat");
+const { createAskHandler } = require("./chat");
 const { buildCrossSellerComparison } = require("./comparison");
 const { prepareItemsForCompare, ML_DEFAULT_MAX_DIAMONDS } = require("./filters");
 const { createListingUrlEnricher } = require("./listingUrls");
@@ -702,18 +702,10 @@ app.delete("/api/chat/sessions/:sessionId", async (req, res) => {
     }
 });
 
-app.post("/api/chat", async (req, res) => {
-    try {
-        const result = await handleChat(req.body);
-        res.json(result);
-    } catch (error) {
-        const status = error.status || 500;
-        if (status >= 500) {
-            console.error("Chat error:", error.message);
-        }
-        res.status(status).json({ error: error.message });
-    }
-});
+// A chat turn streams its progress line by line; see createAskHandler.
+const askHandler = createAskHandler();
+app.post("/api/ask", askHandler);
+app.post("/api/chat", askHandler);
 
 app.post("/api/sellers/:sellerId/snapshots/import", async (req, res) => {
     try {
