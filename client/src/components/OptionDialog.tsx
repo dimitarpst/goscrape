@@ -73,7 +73,7 @@ export function OptionDialog({
                       close()
                     }}
                     className={cn(
-                      "flex min-w-0 flex-1 items-center gap-3 rounded-md py-2.5 pr-2 pl-3 text-left transition-colors hover:bg-surface-high/60 disabled:opacity-40",
+                      "flex min-w-0 flex-1 items-center gap-3 rounded-md py-2.5 pr-2 pl-3 text-left transition-colors hover:bg-foreground/8 disabled:opacity-40",
                     )}
                   >
                     <span className="min-w-0 flex-1">

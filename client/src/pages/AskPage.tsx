@@ -103,7 +103,7 @@ export function AskPage() {
                     key={session.id}
                     label={session.title}
                     onClick={() => void loadSession(session.id)}
-                    className={cn(session.id === sessionId && "bg-surface-high/40")}
+                    className={cn(session.id === sessionId && "bg-foreground/5")}
                     trailing={
                       confirmDelete === session.id ? (
                         <Button
@@ -146,7 +146,7 @@ export function AskPage() {
                 key={suggestion}
                 type="button"
                 onClick={() => void sendMessage(suggestion)}
-                className="w-fit rounded-full bg-surface px-4 py-2.5 text-left text-sm text-foreground transition-colors hover:bg-surface-high"
+                className="w-fit rounded-full border border-line px-4 py-2.5 text-left text-sm text-foreground transition-colors hover:bg-foreground/8"
               >
                 {suggestion}
               </button>
@@ -160,7 +160,7 @@ export function AskPage() {
                 className={cn("flex", message.role === "user" ? "justify-end" : "justify-start")}
               >
                 {message.role === "user" ? (
-                  <div className="max-w-[85%] rounded-3xl rounded-br-md bg-surface-high px-4 py-2.5 text-base leading-6">
+                  <div className="max-w-[85%] rounded-3xl rounded-br-md bg-tonal px-4 py-2.5 text-base leading-6 text-tonal-foreground">
                     {message.content}
                   </div>
                 ) : (

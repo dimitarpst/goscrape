@@ -6,7 +6,7 @@ export interface PillOption {
   disabled?: boolean
 }
 
-/** A row of choices. The chosen one is inverted, the rest are outlined, like gobrick's groups. */
+/** A row of choices. The chosen one is inverted (ink on paper), the rest are outlined, like gobrick's groups. */
 export function Pills({
   options,
   value,
@@ -32,8 +32,8 @@ export function Pills({
             className={cn(
               "h-10 rounded-full border px-4 text-sm font-medium transition-colors duration-200 disabled:opacity-40",
               selected
-                ? "border-foreground bg-foreground text-background"
-                : "border-line bg-transparent text-foreground hover:bg-surface",
+                ? "border-inverse bg-inverse text-inverse-foreground"
+                : "border-line bg-transparent text-foreground hover:bg-foreground/8",
             )}
           >
             {option.label}

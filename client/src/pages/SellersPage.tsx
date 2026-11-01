@@ -59,7 +59,7 @@ export function SellersPage() {
                       ? `${meta.itemCount} listings · ${formatRelative(meta.createdAt, meta.snapshotLabel)}`
                       : "Not scraped yet"
                   }
-                  className="inline-flex h-10 items-center gap-2 rounded-full border border-line pr-4 pl-1.5 text-sm font-medium transition-colors hover:bg-surface-high/60"
+                  className="inline-flex h-10 items-center gap-2 rounded-full border border-line pr-4 pl-1.5 text-sm font-medium transition-colors hover:bg-foreground/8"
                 >
                   <Avatar name={seller.name} className="size-7 text-xs" />
                   {seller.name}

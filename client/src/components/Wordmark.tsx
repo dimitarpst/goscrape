@@ -1,31 +1,37 @@
 import { cn } from "@/lib/utils"
 
-/** A cut gem stands in for the "o", the way gocast's "o" is a cast symbol. */
-function Gem({ className }: { className?: string }) {
+/**
+ * The "o" of "go" is a disc with a gem cut out, the way gocast's "o" holds a
+ * cast symbol and gobrick's a target. The disc matches the Go Typeface "o"
+ * exactly: a 552-unit circle on a 576-unit advance, sitting on the baseline.
+ */
+function GemO({ className }: { className?: string }) {
   return (
     <svg
-      viewBox="0 0 24 24"
+      viewBox="0 0 576 552"
       aria-hidden
-      className={className}
+      className={cn("inline-block h-[0.552em] w-[0.576em] align-baseline", className)}
       fill="currentColor"
-      fillRule="evenodd"
     >
-      <path d="M6.6 3h10.8L23 9.4 12 22 1 9.4 6.6 3Zm1 2L4.4 8.6h4.1L10 5H7.6Zm4.9 0-1.5 3.6h3.1L12.5 5Zm2.9 0L17 8.6h3.1L16.4 5h-1Zm4.3 5.6H17l-2.8 7.9 5.5-7.9Zm-6.6 0H9.4l2.6 7.4 2.6-7.4Zm-6.1 0H4.6l5.5 7.9L7 10.6Z" />
+      <path
+        fillRule="evenodd"
+        d="M288 0a276 276 0 1 0 .01 0Z M210 138h156l91 93-169 183-169-183 91-93Z"
+      />
     </svg>
   )
 }
 
-/** The brand is always lowercase: a gold "go" with the gem, then a plain "scrape". */
+/** The brand is always lowercase and set in the Go Typeface: a coloured "go", then "scrape". */
 export function Wordmark({ className }: { className?: string }) {
   return (
     <span
       className={cn(
-        "inline-flex items-baseline font-brand text-[2rem] leading-none font-semibold tracking-[-0.02em] lowercase",
+        "inline-flex items-baseline font-brand text-[2rem] leading-none lowercase",
         className,
       )}
     >
       <span className="text-primary">g</span>
-      <Gem className="mx-[0.01em] size-[0.86em] translate-y-[0.1em] self-center text-primary" />
+      <GemO className="text-primary" />
       <span className="text-foreground">scrape</span>
     </span>
   )

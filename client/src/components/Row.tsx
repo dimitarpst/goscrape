@@ -89,7 +89,7 @@ export function Row({
 
   const classes = cn(
     base,
-    interactive && "hover:bg-surface-high/70",
+    interactive && "hover:bg-foreground/8",
     disabled && "opacity-40",
     className,
   )

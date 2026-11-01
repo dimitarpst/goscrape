@@ -55,7 +55,7 @@ export function InlineAdd({ label, placeholder, validate, onSubmit }: InlineAddP
       <button
         type="button"
         onClick={() => setEditing(true)}
-        className="inline-flex h-10 items-center gap-1.5 rounded-full border border-line pr-4 pl-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-surface-high/60 hover:text-foreground"
+        className="inline-flex h-10 items-center gap-1.5 rounded-full border border-line pr-4 pl-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-foreground/8 hover:text-foreground"
       >
         <Plus className="size-4" strokeWidth={2} />
         {label}

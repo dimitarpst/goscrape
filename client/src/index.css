@@ -1,13 +1,23 @@
 @import "tailwindcss";
 
 /*
- * goscrape's look follows the govrse apps (gocast, gobrick): one dark palette,
- * Roboto, flat surfaces separated by tone and space, big radii and pill
- * buttons. Gold is the only accent, for the one price that matters.
+ * goscrape's look follows the govrse apps (gocast, gobrick). The colours are a
+ * Material 3 dark tonal scheme generated from one amber seed (#E2B66B) with
+ * Google's material-color-utilities, so every surface, text and outline shares
+ * the same hue. Roboto for text, the Go Typeface for the wordmark.
  */
+@font-face {
+  font-family: "Go Typeface";
+  src: url("/fonts/GoTypeface-Heavy.woff2") format("woff2"),
+    url("/fonts/GoTypeface-Heavy.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
 @theme inline {
   --font-sans: "Roboto", ui-sans-serif, system-ui, sans-serif;
-  --font-brand: "Fredoka", "Roboto", ui-sans-serif, system-ui, sans-serif;
+  --font-brand: "Go Typeface", "Roboto", ui-sans-serif, system-ui, sans-serif;
   --font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
 
   --radius-sm: 8px;
@@ -18,56 +28,72 @@
   --radius-3xl: 28px;
   --radius-4xl: 32px;
 
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-surface: var(--surface);
-  --color-surface-high: var(--surface-high);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-quiet: var(--quiet);
-  --color-line: var(--line);
+  /* Material roles, in the names the components use. */
+  --color-background: var(--surface);
+  --color-foreground: var(--on-surface);
+  --color-surface: var(--surface-container);
+  --color-surface-high: var(--surface-container-high);
+  --color-surface-highest: var(--surface-container-highest);
+  --color-muted-foreground: var(--on-surface-variant);
+  --color-quiet: var(--outline);
+  --color-line: var(--outline-variant);
   --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-foreground: var(--on-primary);
+  --color-primary-container: var(--primary-container);
+  --color-primary-container-foreground: var(--on-primary-container);
+  --color-tonal: var(--secondary-container);
+  --color-tonal-foreground: var(--on-secondary-container);
+  --color-inverse: var(--inverse-surface);
+  --color-inverse-foreground: var(--inverse-on-surface);
   --color-error: var(--error);
   --color-ring: var(--primary);
 
   /* Names the shared ui primitives still use. */
-  --color-card: var(--surface);
-  --color-card-foreground: var(--foreground);
-  --color-popover: var(--surface);
-  --color-popover-foreground: var(--foreground);
-  --color-muted: var(--surface);
-  --color-secondary: var(--surface-high);
-  --color-secondary-foreground: var(--foreground);
-  --color-accent: var(--surface-high);
-  --color-accent-foreground: var(--foreground);
-  --color-border: var(--line);
-  --color-input: var(--line);
+  --color-card: var(--surface-container);
+  --color-card-foreground: var(--on-surface);
+  --color-popover: var(--surface-container-high);
+  --color-popover-foreground: var(--on-surface);
+  --color-muted: var(--surface-container);
+  --color-secondary: var(--secondary-container);
+  --color-secondary-foreground: var(--on-secondary-container);
+  --color-accent: var(--surface-container-high);
+  --color-accent-foreground: var(--on-surface);
+  --color-border: var(--outline-variant);
+  --color-input: var(--outline-variant);
   --color-destructive: var(--error);
 }
 
 :root {
   color-scheme: dark;
-  --background: #12141a;
-  --foreground: #e8ecf5;
-  --surface: #1b2030;
-  --surface-high: #252c3e;
-  --muted-foreground: #9aa3b5;
-  --quiet: #7e8798;
-  --line: #2a3142;
-  --primary: #e2b66b;
-  --primary-foreground: #15110a;
-  --error: #f2b8b5;
+  --surface: #17130b;
+  --surface-container-low: #201b13;
+  --surface-container: #241f17;
+  --surface-container-high: #2f2921;
+  --surface-container-highest: #3a342b;
+  --on-surface: #ece1d4;
+  --on-surface-variant: #d2c5b4;
+  --outline: #9a8f80;
+  --outline-variant: #4e4539;
+  --primary: #efbf6d;
+  --on-primary: #422c00;
+  --primary-container: #5f4100;
+  --on-primary-container: #ffdeaa;
+  --secondary-container: #54442a;
+  --on-secondary-container: #f8dfbb;
+  --inverse-surface: #ece1d4;
+  --inverse-on-surface: #353027;
+  --error: #ffb4ab;
 }
 
 @layer base {
   * {
-    border-color: var(--line);
+    border-color: var(--outline-variant);
   }
 
   body {
     @apply bg-background font-sans text-foreground antialiased;
     scrollbar-width: thin;
-    scrollbar-color: var(--line) transparent;
+    scrollbar-color: var(--outline-variant) transparent;
   }
 
   :focus-visible {

@@ -34,7 +34,7 @@ export function Hero({
 }) {
   return (
     <div className={cn("flex flex-col items-center gap-5 text-center", className)}>
-      <div className="grid size-28 place-items-center rounded-[29px] bg-surface-high shadow-[0_18px_40px_rgba(0,0,0,0.35)]">
+      <div className="grid size-28 place-items-center rounded-[29px] bg-surface-highest shadow-[0_18px_40px_rgba(0,0,0,0.45)]">
         <CurrencyIcon gameId={gameId} size="hero" />
       </div>
       <div className="space-y-1">

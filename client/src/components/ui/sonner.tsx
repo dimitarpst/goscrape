@@ -9,8 +9,8 @@ const Toaster = (props: ToasterProps) => {
         unstyled: true,
         classNames: {
           toast:
-            "flex w-full items-center gap-3 rounded-2xl bg-surface-high px-4 py-3 text-sm text-foreground shadow-[0_8px_24px_rgba(0,0,0,0.5)]",
-          description: "text-muted-foreground",
+            "flex w-full items-center gap-3 rounded-2xl bg-inverse px-4 py-3 text-inverse-foreground text-sm shadow-[0_8px_24px_rgba(0,0,0,0.5)]",
+          description: "opacity-80",
         },
       }}
       {...props}
