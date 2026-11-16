@@ -329,10 +329,15 @@ function database(env: Env): SupabaseClient {
 /** Wakes the website on Render. A Worker keeps going about 30 s after answering, less than a cold start, so this may be
  *  cut off; the website's runner also looks for queued jobs as it boots, so the scrape runs either way. */
 async function wakeRender(env: Env): Promise<void> {
+  const url = `${(env.WAKE_URL || env.RENDER_URL).replace(/\/$/, "")}/healthz`;
+  const started = Date.now();
+  // Logged so Workers Logs show whether a wake got through (a few seconds' request is enough to boot Render).
   try {
-    await fetch(`${env.RENDER_URL.replace(/\/$/, "")}/healthz`, { signal: AbortSignal.timeout(28_000) });
-  } catch {
+    const res = await fetch(url, { signal: AbortSignal.timeout(28_000) });
+    console.log(`wakeRender ${url}: ${res.status} after ${Date.now() - started} ms`);
+  } catch (error) {
     // Asleep servers time out; the request has done its job by then.
+    console.log(`wakeRender ${url}: ${error instanceof Error ? error.message : String(error)} after ${Date.now() - started} ms`);
   }
 }
 

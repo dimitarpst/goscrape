@@ -12,6 +12,8 @@
   "routes": [{ "pattern": "scrape-mcp.govrse.app", "custom_domain": true }],
   "vars": {
     "RENDER_URL": "https://scrape.govrse.app",
+    // Scrapes wake Render here: fetches to scrape.govrse.app from this Worker never reached it.
+    "WAKE_URL": "https://goscrape-isv4.onrender.com",
     "PUBLIC_ORIGIN": "https://scrape-mcp.govrse.app",
     "MAIL_FROM_NAME": "goscrape",
     // AI apps allowed to finish sign-in: the host each sends you back to. Add another app's here to let it connect.
