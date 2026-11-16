@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils"
 /** A card with its title inside, like gobrick's "Blocked apps". Rows go in the body. */
 export function Group({
   title,
+  leading,
   action,
   children,
   className,
@@ -14,6 +15,8 @@ export function Group({
   onToggle,
 }: {
   title?: ReactNode
+  /** Sits before the title, e.g. the side pane's handle. */
+  leading?: ReactNode
   action?: ReactNode
   children: ReactNode
   className?: string
@@ -46,34 +49,37 @@ export function Group({
         className,
       )}
     >
-      {(title || action || collapsible) && (
+      {(title || action || collapsible || leading) && (
         <div
           className={cn(
             "flex shrink-0 items-center justify-between gap-3",
             !(collapsible && collapsed) && "pb-3",
           )}
         >
-          {collapsible ? (
-            <button
-              type="button"
-              onClick={onToggle}
-              aria-expanded={!collapsed}
-              className="group -my-1 -ml-2 flex min-w-0 items-center gap-1.5 rounded-xl py-1 pr-2 pl-2 text-left transition-colors hover:bg-foreground/8"
-            >
-              <h2 className="truncate text-lg leading-7 font-medium lg:text-xl">{title}</h2>
-              <ChevronDown
-                className={cn(
-                  "size-5 shrink-0 text-quiet transition-transform duration-200 group-hover:text-foreground",
-                  collapsed && "-rotate-90",
-                )}
-                strokeWidth={1.75}
-              />
-            </button>
-          ) : title ? (
-            <h2 className="text-lg leading-7 font-medium lg:text-xl">{title}</h2>
-          ) : (
-            <span />
-          )}
+          <div className="flex min-w-0 items-center gap-2">
+            {leading}
+            {collapsible ? (
+              <button
+                type="button"
+                onClick={onToggle}
+                aria-expanded={!collapsed}
+                className="group -my-1 -ml-2 flex min-w-0 items-center gap-1.5 rounded-xl py-1 pr-2 pl-2 text-left transition-colors hover:bg-foreground/8"
+              >
+                <h2 className="truncate text-lg leading-7 font-medium lg:text-xl">{title}</h2>
+                <ChevronDown
+                  className={cn(
+                    "size-5 shrink-0 text-quiet transition-transform duration-200 group-hover:text-foreground",
+                    collapsed && "-rotate-90",
+                  )}
+                  strokeWidth={1.75}
+                />
+              </button>
+            ) : title ? (
+              <h2 className="min-w-0 text-lg leading-7 font-medium lg:text-xl">{title}</h2>
+            ) : (
+              <span />
+            )}
+          </div>
           {action}
         </div>
       )}

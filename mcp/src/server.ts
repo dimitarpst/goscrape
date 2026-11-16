@@ -1,0 +1,211 @@
+// The MCP surface: tool names, input schemas (zod), annotations and the server instructions. Each call builds a fresh
+// server for one stateless request, with only the tools the token's scopes allow.
+import { McpServer } from "@modelcontextprotocol/server";
+import * as z from "zod";
+import { MAX_BUDGET_CENTS, MAX_TARGET } from "./plans.ts";
+import { ToolError, withoutImages, type Tools } from "./tools.ts";
+
+export const SCOPES = { read: "goscrape:read", scrape: "goscrape:scrape", manage: "goscrape:manage" } as const;
+export const ALL_SCOPES: string[] = Object.values(SCOPES);
+
+export const INSTRUCTIONS = `goscrape compares Kaleoz sellers' top-up offers for two games: Mobile Legends: Bang Bang diamonds (game "130", the default) and Punishing: Gray Raven rainbow cards (game "525"; there the "diamond" fields mean RC).
+The number that matters is € per diamond (pricePerDiamond; pricePerUnit in compare_purchase_options): lower is better. Rank and recommend by it, and give the total price too. Prices are the website's checkout estimates with the card fee included.
+Every offer has a listingUrl: link each offer you mention as markdown, e.g. [Elitedias, 514 diamonds](listingUrl). When linkIsStorePage is true the link is the seller's store page, not the listing. appUrl opens the same view on the goscrape website.
+Answers come from saved scrapes (snapshots): say how old they are (label, createdAt). For fresh prices call scrape. It runs in the background on the website's server, about 2 minutes including ~35 s for that server to wake, and returns a jobId at once: tell the user it started, then call scrape_status when they ask or after a minute or two. Only one scrape runs at a time; asking during one joins it.
+The Weekly Diamond Pass is counted as 220 diamonds, but they arrive over 7 days (80 at once, then 20 a day), which is why its € per diamond looks best: say so when it tops a list. best_for_budget and best_for_target leave it out unless includeWeeklyPass is true.
+Cross-seller tools (best_value, compare_purchase_options, best_for_budget, best_for_target) use each seller's latest snapshot and, for Mobile Legends, skip regional-only listings and packs over 2000 diamonds, like the website's market page.
+remove_seller also deletes every snapshot of that seller, and delete_snapshot can't be undone: confirm with the user before either.`;
+
+const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+
+const GAME = z.enum(["130", "525"]).describe('"130" = Mobile Legends: Bang Bang (diamonds), "525" = Punishing: Gray Raven (rainbow cards). Default "130".');
+const SELLER_ID = z.union([z.string().min(1).max(30), z.number().int().nonnegative()]).describe('Kaleoz seller id, e.g. "2382356"');
+const SELLER_IDS = z.array(SELLER_ID).min(1).max(20).describe("Only these sellers. Default: every followed seller that has a snapshot for the game.");
+const SNAPSHOT_ID = z.number().int().positive();
+const ML_FILTERS = {
+  applyMlFilters: z.boolean().optional().describe("Mobile Legends only: skip regional-only listings and packs over maxDiamonds, like the website's market page. Default true."),
+  maxDiamonds: z.number().int().min(1).max(100_000).optional().describe("Mobile Legends only: largest pack considered when filtering. Default 2000."),
+};
+const PLAN_FIELDS = {
+  gameId: GAME.optional(),
+  sellerIds: SELLER_IDS.optional(),
+  includeWeeklyPass: z.boolean().optional().describe("Count the Weekly Diamond Pass (220 diamonds, delivered over 7 days). Default false."),
+  ...ML_FILTERS,
+};
+
+type ToolResult = { content: { type: "text"; text: string }[]; structuredContent?: Record<string, unknown>; isError?: boolean };
+
+async function run(task: () => Promise<unknown>): Promise<ToolResult> {
+  try {
+    const data = withoutImages(await task()) as Record<string, unknown>;
+    return { content: [{ type: "text", text: JSON.stringify(data, null, 1) }], structuredContent: data };
+  } catch (error) {
+    const message = error instanceof ToolError ? error.message : `Something went wrong: ${(error as Error).message}`;
+    return { content: [{ type: "text", text: message }], isError: true };
+  }
+}
+
+export function buildServer(tools: Tools, scopes: readonly string[]): McpServer {
+  const mcp = new McpServer({ name: "goscrape", version: "1.0.0" }, { instructions: INSTRUCTIONS });
+
+  // ---------- read (goscrape:read) ----------
+
+  mcp.registerTool("get_overview", {
+    title: "Overview",
+    description: "Start here: every followed seller with their latest snapshot per game and when they were last scraped, the games, and the scrape that's running now (or the last one).",
+    annotations: READ,
+  }, () => run(() => tools.get_overview()));
+
+  mcp.registerTool("list_sellers", {
+    title: "Followed sellers",
+    description: "The Kaleoz sellers goscrape follows, with their store link and goscrape page.",
+    annotations: READ,
+  }, () => run(() => tools.list_sellers()));
+
+  mcp.registerTool("list_snapshots", {
+    title: "A seller's snapshots",
+    description: "A seller's saved scrapes (snapshots), newest first, optionally for one game.",
+    inputSchema: z.object({
+      sellerId: SELLER_ID,
+      gameId: GAME.optional(),
+      limit: z.number().int().min(1).max(200).optional().describe("Most to return (default 50)."),
+    }),
+    annotations: READ,
+  }, (args) => run(() => tools.list_snapshots(args)));
+
+  mcp.registerTool("get_snapshot", {
+    title: "Snapshot's best deals",
+    description: "One snapshot's best offers by € per diamond, with links. Pass snapshotId, or sellerId (and gameId) for that seller's latest. Lists every listing as scraped, regional ones included.",
+    inputSchema: z.object({
+      snapshotId: SNAPSHOT_ID.optional(),
+      sellerId: SELLER_ID.optional(),
+      gameId: GAME.optional(),
+      topDeals: z.number().int().min(1).max(30).optional().describe("How many offers (default 15)."),
+    }),
+    annotations: READ,
+  }, (args) => run(() => tools.get_snapshot(args)));
+
+  mcp.registerTool("compare_snapshots", {
+    title: "Price changes between snapshots",
+    description: "Then versus now for each pack: price, € per diamond and its change in %. Pass thenSnapshotId and nowSnapshotId, or just sellerId (and gameId) to compare that seller's two latest. Also lists packs that appeared or disappeared.",
+    inputSchema: z.object({
+      thenSnapshotId: SNAPSHOT_ID.optional().describe("The older snapshot"),
+      nowSnapshotId: SNAPSHOT_ID.optional().describe("The newer snapshot"),
+      sellerId: SELLER_ID.optional(),
+      gameId: GAME.optional(),
+      top: z.number().int().min(1).max(30).optional().describe("How many of the biggest moves each way (default 15)."),
+      allPacks: z.boolean().optional().describe("Also return every matched pack, by size."),
+    }),
+    annotations: READ,
+  }, (args) => run(() => tools.compare_snapshots(args)));
+
+  mcp.registerTool("best_value", {
+    title: "Best value across sellers",
+    description: "Who is cheapest: each seller's latest snapshot side by side. The best € per diamond overall, the top offers, and for every pack size the best seller with the others' prices.",
+    inputSchema: z.object({
+      gameId: GAME.optional(),
+      sellerIds: SELLER_IDS.optional(),
+      top: z.number().int().min(1).max(30).optional().describe("How many top offers (default 10)."),
+      ...ML_FILTERS,
+    }),
+    annotations: READ,
+  }, (args) => run(() => tools.best_value(args)));
+
+  mcp.registerTool("compare_purchase_options", {
+    title: "Compare ways to buy",
+    description: "Prices buying strategies with real listings, e.g. one 600 RC pack versus 119 + 71 + 28 RC: total cost and € per unit per seller, the cheapest seller for each, and which strategy wins.",
+    inputSchema: z.object({
+      gameId: GAME.optional(),
+      sellerIds: SELLER_IDS.optional(),
+      strategies: z.array(z.object({
+        label: z.string().max(80).optional().describe("e.g. \"600 RC single pack\""),
+        packs: z.array(z.number().int().positive()).min(1).max(20).describe("Pack sizes to buy, e.g. [600] or [119, 71, 28]"),
+      })).min(1).max(10),
+    }),
+    annotations: READ,
+  }, (args) => run(() => tools.compare_purchase_options(args)));
+
+  mcp.registerTool("best_for_budget", {
+    title: "Most diamonds for a budget",
+    description: "The most diamonds for at most budget €, combining any packs (each as often as needed). Exact, not a guess. Gives the best mix across sellers and the best plan from a single seller (one order), with links for each pack.",
+    inputSchema: z.object({ budget: z.number().positive().max(MAX_BUDGET_CENTS / 100).describe("Euros, e.g. 25"), ...PLAN_FIELDS }),
+    annotations: READ,
+  }, (args) => run(() => tools.best_for_budget(args)));
+
+  mcp.registerTool("best_for_target", {
+    title: "Cheapest way to a number of diamonds",
+    description: "The cheapest combination of packs giving at least diamonds (or RC). Exact. Gives the best mix across sellers and the best plan from a single seller, with links for each pack.",
+    inputSchema: z.object({ diamonds: z.number().int().positive().max(MAX_TARGET).describe("At least this many"), ...PLAN_FIELDS }),
+    annotations: READ,
+  }, (args) => run(() => tools.best_for_target(args)));
+
+  mcp.registerTool("price_history", {
+    title: "Price history of a pack",
+    description: "€ per diamond over time for one pack size at one seller, across that seller's snapshots: every point, the lowest and highest, and the change since the first and since the previous.",
+    inputSchema: z.object({
+      sellerId: SELLER_ID,
+      quantity: z.number().int().positive().describe("Pack size in diamonds (or RC), e.g. 514"),
+      gameId: GAME.optional(),
+      limit: z.number().int().min(2).max(60).optional().describe("How many recent snapshots to look at (default 30, at most 60)."),
+    }),
+    annotations: READ,
+  }, (args) => run(() => tools.price_history(args)));
+
+  mcp.registerTool("scrape_status", {
+    title: "Scrape progress",
+    description: "A scrape's progress: per seller, waiting / page x of y / done with n listings / failed, and overall pages. Without jobId: the running scrape, else the last one. A queued scrape also nudges the website server awake.",
+    inputSchema: z.object({
+      jobId: z.number().int().positive().optional(),
+      gameId: GAME.optional().describe("Without jobId and nothing running: the last scrape of this game."),
+    }),
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  }, (args) => run(() => tools.scrape_status(args)));
+
+  // ---------- scrape (goscrape:scrape) ----------
+
+  if (scopes.includes(SCOPES.scrape)) {
+    mcp.registerTool("scrape", {
+      title: "Scrape fresh prices",
+      description: "Starts a fresh scrape of all followed sellers, or the ones given, for one game. Returns at once with a jobId; the scrape takes about 2 minutes including ~35 s for the website server to wake. Follow it with scrape_status. Only one runs at a time: during one, this returns that one (joined: true).",
+      inputSchema: z.object({
+        sellers: z.union([z.literal("all"), SELLER_IDS]).optional().describe('"all" (default) or a list of followed seller ids'),
+        game: GAME.optional(),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    }, (args) => run(() => tools.scrape(args)));
+
+    mcp.registerTool("stop_scrape", {
+      title: "Stop a scrape",
+      description: "Stops a queued or running scrape. Sellers already finished keep their new snapshots.",
+      inputSchema: z.object({ jobId: z.number().int().positive() }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    }, (args) => run(() => tools.stop_scrape(args)));
+  }
+
+  // ---------- manage (goscrape:manage) ----------
+
+  if (scopes.includes(SCOPES.manage)) {
+    mcp.registerTool("add_seller", {
+      title: "Follow a seller",
+      description: "Follows a Kaleoz seller by id (the seller_id in their store link). Reads the store's name from Kaleoz unless name is given. Scrape it afterwards to get prices.",
+      inputSchema: z.object({ sellerId: SELLER_ID, name: z.string().min(1).max(80).optional() }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    }, (args) => run(() => tools.add_seller(args)));
+
+    mcp.registerTool("remove_seller", {
+      title: "Unfollow a seller",
+      description: "Stops following a seller and deletes all of its snapshots. Can't be undone: confirm with the user first.",
+      inputSchema: z.object({ sellerId: SELLER_ID }),
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    }, (args) => run(() => tools.remove_seller(args)));
+
+    mcp.registerTool("delete_snapshot", {
+      title: "Delete a snapshot",
+      description: "Deletes one saved scrape. Can't be undone: confirm with the user first.",
+      inputSchema: z.object({ snapshotId: SNAPSHOT_ID }),
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    }, (args) => run(() => tools.delete_snapshot(args)));
+  }
+
+  return mcp;
+}

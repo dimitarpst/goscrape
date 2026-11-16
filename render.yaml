@@ -6,7 +6,8 @@ services:
     region: frankfurt
     branch: main
     buildCommand: npm ci --include=dev && npm ci --prefix client --include=dev && npm test && npm run build
-    startCommand: npm start
+    # node directly: npm adds about a second to every cold start.
+    startCommand: node server.js
     healthCheckPath: /healthz
     domains:
       - scrape.govrse.app

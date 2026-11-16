@@ -1,0 +1,32 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // goscrape's AI connector: MCP tools over Supabase, behind an OAuth sign-in approved by email (README.md).
+  "name": "goscrape-mcp",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  // strictly_public: the OAuth library fetches the AI app's client metadata document; this keeps such fetches on the public internet.
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  // One level under govrse.app, like wake.govrse.app, so the zone certificate covers it.
+  // scrape.govrse.app itself points at Render, which sleeps.
+  "workers_dev": false,
+  "routes": [{ "pattern": "scrape-mcp.govrse.app", "custom_domain": true }],
+  "vars": {
+    "RENDER_URL": "https://scrape.govrse.app",
+    "PUBLIC_ORIGIN": "https://scrape-mcp.govrse.app",
+    "MAIL_FROM_NAME": "goscrape",
+    // AI apps allowed to finish sign-in: the host each sends you back to. Add another app's here to let it connect.
+    "REDIRECT_HOSTS": "claude.ai,claude.com"
+  },
+  // Secrets (never here; .dev.vars locally, `wrangler secret put` for production): SUPABASE_URL, SUPABASE_KEY,
+  // ALLOWED_EMAILS, BREVO_API_KEY, MAIL_FROM, optionally BREVO_TEMPLATE_ID. See .dev.vars.example.
+  "durable_objects": {
+    "bindings": [
+      // OAuth clients, grants and tokens (hashed), in place of KV.
+      { "name": "OAUTH_STORE", "class_name": "OAuthStore" },
+      // Sign-ins waiting for their emailed approval, the links' hashes and the send limits.
+      { "name": "SIGN_INS", "class_name": "SignInStore" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["OAuthStore", "SignInStore"] }],
+  "observability": { "enabled": true }
+}

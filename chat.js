@@ -83,6 +83,7 @@ When the user names a seller, look its ID up with list_sellers and use that sell
 4. If they are already on the right page, still answer fully; navigation is optional when already there.
 5. Be concise but include the math: show each option's total cost, €/unit, which wins, and by how much.
 6. "Best value" means the lowest €/unit. The price shown is what the buyer pays at checkout.
+7. **Link every offer you name** to its Kaleoz listing as a markdown link, e.g. [Elitedias · 257 diamonds](listingUrl), using the listingUrl from the tool data. If a listing has no listingUrl, name it without a link. Never invent or guess a URL.
 
 ## Purchase / bundle questions
 When the user asks "should I buy 600 RC or 119+71+28" (or similar):

@@ -1,12 +1,18 @@
 import { useMemo, useState, type ReactNode } from "react"
 import { ArrowUpRight } from "lucide-react"
+import { Link } from "react-router-dom"
 import { Avatar } from "@/components/Avatar"
 import { Group } from "@/components/Group"
+import { PaneToggle } from "@/components/Screen"
+import { Skeleton } from "@/components/Skeleton"
 import { SortHeader } from "@/components/SortHeader"
 import { Thumb } from "@/components/Thumb"
-import { formatDiamonds, formatEuro, formatPpd, parsePpd, parseQuantity } from "@/lib/format"
+import { Quantity } from "@/components/Units"
+import { UnitSwitch } from "@/components/UnitSwitch"
+import { formatDiamonds, formatEuro, parsePpd, parseQuantity } from "@/lib/format"
 import { getGameCurrencyLabels } from "@/lib/gameConfig"
 import { compareNumbers, compareStrings, nextSort, type SortState } from "@/lib/sort"
+import { useValueFormat } from "@/lib/unitMode"
 import { cn } from "@/lib/utils"
 
 export interface PriceRowData {
@@ -19,8 +25,8 @@ export interface PriceRowData {
   detail?: string
   /** How this beats the next seller, e.g. "3.4% cheaper than Mooncell". */
   edge?: string
-  /** What the other sellers charge for the same pack, cheapest first. */
-  others?: { name: string; price: string }[]
+  /** What the other sellers charge for the same pack, cheapest first. A sellerId links to their page. */
+  others?: { sellerId?: string; name: string; price: string }[]
   pricePerUnit: string
   /** What you pay at checkout, fee included. */
   price: string
@@ -30,7 +36,7 @@ export interface PriceRowData {
 }
 
 const COLS = {
-  pack: "min-w-0 flex-1 lg:w-44 lg:flex-none",
+  pack: "min-w-0 flex-1 lg:w-28 lg:flex-none",
   seller: "hidden min-w-0 flex-[1.4] lg:flex",
   others: "hidden min-w-0 flex-1 lg:flex",
   price: "shrink-0 text-right lg:w-44",
@@ -54,6 +60,8 @@ export function PriceList({
   title,
   action,
   scroll,
+  paneToggle,
+  othersLoading,
   className,
 }: {
   rows: PriceRowData[]
@@ -61,12 +69,18 @@ export function PriceList({
   title?: ReactNode
   action?: ReactNode
   scroll?: boolean
+  /** Put the side pane's handle in this card's title row. */
+  paneToggle?: boolean
+  /** The other sellers' prices are still on their way: hold their column with placeholders. */
+  othersLoading?: boolean
   className?: string
 }) {
   const currency = getGameCurrencyLabels(gameId)
-  const unit = currency.perUnitLabel.toLowerCase()
+  const value = useValueFormat(gameId)
   const hasSellers = rows.some((row) => row.seller)
   const hasOthers = rows.some((row) => row.others !== undefined)
+  // Hold the column while the market loads, so the table doesn't jump when it arrives.
+  const showOthers = hasOthers || Boolean(othersLoading)
   const hasDetail = !hasSellers && rows.some((row) => row.detail)
 
   const [sort, setSort] = useState<SortState>(PACK)
@@ -87,18 +101,33 @@ export function PriceList({
     })
   }, [rows, sort])
 
-  const header = (key: string, label: string, align: "left" | "right" = "left") => (
-    <SortHeader
-      label={label}
-      active={sort.key === key}
-      dir={sort.key === key ? sort.dir : "asc"}
-      onClick={() => setSort(nextSort(sort, key))}
-      align={align}
-    />
-  )
+  const header = (key: string, label: string, align: "left" | "right" = "left") => {
+    const dir = sort.key === key ? sort.dir : "asc"
+    return (
+      <SortHeader
+        label={label}
+        active={sort.key === key}
+        // The value column sorts best first either way; its arrow follows the numbers shown.
+        dir={key === "value" ? value.shownDir(dir) : dir}
+        onClick={() => setSort(nextSort(sort, key))}
+        align={align}
+      />
+    )
+  }
 
   return (
-    <Group title={title} action={action} scroll={scroll} className={className}>
+    <Group
+      title={title}
+      leading={paneToggle ? <PaneToggle /> : undefined}
+      action={
+        <div className="flex items-center gap-1">
+          {action}
+          <UnitSwitch gameId={gameId} />
+        </div>
+      }
+      scroll={scroll}
+      className={className}
+    >
       <div className="hidden items-center gap-4 px-3 pb-2 lg:flex">
         <span className="w-12 shrink-0" />
         <span className={COLS.pack}>{header("pack", "Pack")}</span>
@@ -108,13 +137,13 @@ export function PriceList({
             Listing
           </span>
         )}
-        {hasOthers && (
+        {showOthers && (
           <span className={cn(COLS.others, "text-xs font-medium tracking-wide text-quiet uppercase")}>
             Elsewhere
           </span>
         )}
         <span className={cn(COLS.price, "flex items-center justify-end gap-3")}>
-          {header("value", currency.perUnitLabel, "right")}
+          {header("value", value.header, "right")}
           {header("price", "You pay", "right")}
         </span>
         <span className="w-5 shrink-0" />
@@ -122,23 +151,33 @@ export function PriceList({
 
       {sorted.map((row) => {
         const small = row.seller ?? row.detail
-        const Tag = row.url ? "a" : "div"
         return (
-          <Tag
+          <div
             key={row.key}
-            {...(row.url ? { href: row.url, target: "_blank", rel: "noopener noreferrer" } : {})}
             className={cn(
-              "flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors duration-150 lg:gap-4 lg:py-3",
+              "relative flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors duration-150 lg:gap-4 lg:py-3",
               row.url && "hover:bg-foreground/8",
             )}
           >
+            {row.url && (
+              // The whole row opens the Kaleoz listing, while links inside it
+              // (the other sellers) stay clickable on top.
+              <a
+                href={row.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={`Open the ${formatDiamonds(row.quantity)} ${currency.quantityPlural} listing on Kaleoz`}
+                className="absolute inset-0 rounded-2xl"
+              />
+            )}
             <Thumb src={row.imageUrl} gameId={gameId} className="lg:size-12" />
 
             <span className={COLS.pack}>
-              <span className="block truncate text-base leading-6 lg:text-lg lg:leading-7">
-                <span className="font-medium">{formatDiamonds(row.quantity)}</span>{" "}
-                <span className="text-sm text-muted-foreground">{currency.quantityPlural}</span>
-              </span>
+              <Quantity
+                value={row.quantity}
+                gameId={gameId}
+                className="max-w-full text-base leading-6 lg:text-lg lg:leading-7"
+              />
               {small && (
                 <span className="block truncate text-sm leading-5 text-muted-foreground lg:hidden">
                   {small}
@@ -170,19 +209,38 @@ export function PriceList({
               </span>
             )}
 
-            {hasOthers && (
+            {showOthers && (
               <span className={cn(COLS.others, "flex-col")}>
-                {(row.others ?? []).slice(0, 2).map((other) => (
-                  <span
-                    key={other.name}
-                    className="tabular flex justify-between gap-3 text-sm leading-5 text-muted-foreground"
-                  >
-                    <span className="truncate">{other.name}</span>
-                    <span>{formatEuro(other.price)}</span>
-                  </span>
-                ))}
-                {(row.others ?? []).length === 0 && (
+                {row.others === undefined ? (
+                  othersLoading && (
+                    <>
+                      <Skeleton className="my-0.5 h-4 w-4/5" />
+                      <Skeleton className="my-0.5 h-4 w-3/5" />
+                    </>
+                  )
+                ) : row.others.length === 0 ? (
                   <span className="text-sm leading-5 text-quiet">No one else sells it</span>
+                ) : (
+                  row.others.slice(0, 2).map((other) => (
+                    <span
+                      key={other.name}
+                      className="tabular flex justify-between gap-3 text-sm leading-5 text-muted-foreground"
+                    >
+                      {other.sellerId ? (
+                        // Above the row's own link: opens that seller here, not the listing.
+                        <Link
+                          to={`/seller/${other.sellerId}?gameId=${gameId}`}
+                          title={`Open ${other.name}'s prices`}
+                          className="relative z-10 truncate rounded underline-offset-2 transition-colors hover:text-foreground hover:underline"
+                        >
+                          {other.name}
+                        </Link>
+                      ) : (
+                        <span className="truncate">{other.name}</span>
+                      )}
+                      <span>{formatEuro(other.price)}</span>
+                    </span>
+                  ))
                 )}
               </span>
             )}
@@ -197,7 +255,7 @@ export function PriceList({
                   row.best ? "text-primary" : "text-muted-foreground",
                 )}
               >
-                {formatPpd(row.pricePerUnit)} {unit}
+                {value.format(row.pricePerUnit)} {value.unit}
               </span>
             </span>
 
@@ -206,7 +264,7 @@ export function PriceList({
             ) : (
               <span className="hidden w-5 shrink-0 lg:block" />
             )}
-          </Tag>
+          </div>
         )
       })}
     </Group>

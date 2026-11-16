@@ -28,6 +28,7 @@ export function Hero({
   chip,
   busy,
   loading,
+  compact = false,
   className,
 }: {
   gameId: string
@@ -38,12 +39,21 @@ export function Hero({
   chip?: HeroChip | null
   busy?: boolean
   loading?: boolean
+  /** A smaller tile and title, for screens where the content matters more. */
+  compact?: boolean
   className?: string
 }) {
   return (
-    <div className={cn("flex flex-col items-center gap-5 text-center", className)}>
-      <div className="grid size-28 place-items-center rounded-[29px] bg-surface-highest shadow-[0_18px_40px_rgba(0,0,0,0.45)]">
-        <CurrencyIcon gameId={gameId} size="hero" />
+    <div className={cn("flex flex-col items-center text-center", compact ? "gap-3" : "gap-5", className)}>
+      <div
+        className={cn(
+          "grid place-items-center bg-surface-highest",
+          compact
+            ? "size-14 rounded-[15px] shadow-[0_10px_24px_rgba(0,0,0,0.4)]"
+            : "size-28 rounded-[29px] shadow-[0_18px_40px_rgba(0,0,0,0.45)]",
+        )}
+      >
+        <CurrencyIcon gameId={gameId} size={compact ? "lg" : "hero"} />
       </div>
       {loading ? (
         <div className="flex flex-col items-center gap-3 py-1">
@@ -53,14 +63,19 @@ export function Hero({
         </div>
       ) : (
         <div key={textKey(title) + textKey(status)} className="animate-enter space-y-1">
-          <p className="tabular flex items-center justify-center gap-3 text-4xl leading-10 font-bold tracking-[-0.01em]">
+          <p
+            className={cn(
+              "tabular flex items-center justify-center gap-3 font-bold tracking-[-0.01em]",
+              compact ? "text-2xl leading-8" : "text-4xl leading-10",
+            )}
+          >
             {busy && <Spinner className="size-6" />}
             {title}
           </p>
           {status && (
             <p
               className={cn(
-                "text-2xl leading-8 font-medium",
+                compact ? "text-lg leading-7 font-medium" : "text-2xl leading-8 font-medium",
                 tone === "primary" && "text-primary",
                 tone === "error" && "text-error",
                 tone === "muted" && "text-muted-foreground",

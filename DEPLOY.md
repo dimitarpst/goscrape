@@ -67,7 +67,33 @@ certificate. The `.app` domain must have working HTTPS before browser access.
   path, status, duration, and request ID, not credentials or request bodies.
 - Monitor `https://scrape.govrse.app/healthz`. It checks that the process is
   serving HTTP; it does not query Supabase or run a scrape on every ping.
-  Startup verifies the database before the server begins listening.
+  Startup checks the Supabase settings, opens the port, then does its
+  database housekeeping, so a cold start serves sooner.
+
+## Scrape jobs
+
+Scrapes run on the server, not in the browser tab. The website (and the MCP
+connector) adds a row to `public.scrape_jobs`; the server runs queued jobs
+one at a time, seller by seller, writing live progress to the row and saving
+a snapshot per seller. While awake, the server looks for queued jobs every
+5 seconds and on boot, so a job queued while it sleeps runs once a request
+wakes it. A job cut short by a restart is queued again once, then marked
+failed.
+
+- Table: `supabase/migrations/add-scrape-jobs.sql` (applied to the project
+  on 16 Nov 2026; run it on any new project).
+- API: `POST /api/scrape-jobs` `{ gameId, sellerIds? }` (all sellers when
+  empty), `GET /api/scrape-jobs/current`, `GET /api/scrape-jobs/:id`,
+  `POST /api/scrape-jobs/:id/stop`.
+- Old snapshots without a game: `node scripts/backfill-snapshot-games.js`
+  once. It used to run on every boot.
+
+## AI connector (MCP)
+
+A separate Cloudflare Worker in `mcp/` lets an AI (Claude, or any MCP client you allow) read prices, start and
+watch scrapes, and manage sellers. It reads Supabase directly, so it answers
+instantly even while Render sleeps; a scrape it starts queues a job here and
+wakes Render. Setup, secrets and the sign-in flow are in `mcp/README.md`.
 - Free Render services sleep after 15 minutes without inbound traffic.
   Monitoring requests can prevent idle sleep, but do not prevent restarts,
   quota exhaustion, or suspension for excessive outbound traffic. Free

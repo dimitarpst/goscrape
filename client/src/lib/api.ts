@@ -18,6 +18,73 @@ export interface SnapshotDetail extends SnapshotSummary {
   items: DiamondItem[]
 }
 
+// ── Scrape jobs: scrapes run on the server; pages start, watch and stop them. ──
+
+export type ScrapeJobStatus = "queued" | "running" | "done" | "failed" | "stopped"
+export type SellerScrapeStatus =
+  | "waiting"
+  | "scraping"
+  | "saving"
+  | "done"
+  | "empty"
+  | "failed"
+  | "stopped"
+
+export interface SellerScrapeProgress {
+  sellerId: string
+  name: string
+  status: SellerScrapeStatus
+  page: number
+  totalPages: number | null
+  items: number
+  snapshotId: number | null
+  error: string | null
+}
+
+export interface ScrapeJob {
+  id: number
+  status: ScrapeJobStatus
+  gameId: string
+  sellerIds: string[]
+  progress: { pagesDone?: number; pagesTotal?: number; sellers?: SellerScrapeProgress[] }
+  /** "web" or "mcp" (started by an AI through the connector). */
+  requestedBy: string
+  error: string | null
+  createdAt: string
+  startedAt: string | null
+  finishedAt: string | null
+  updatedAt: string
+}
+
+export async function startScrapeJob(gameId: string, sellerIds?: string[]) {
+  const response = await fetch("/api/scrape-jobs", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ gameId, sellerIds }),
+  })
+  if (!response.ok) await parseError(response)
+  return response.json() as Promise<{ job: ScrapeJob; joined: boolean }>
+}
+
+export async function fetchCurrentScrapeJob(gameId?: string) {
+  const query = gameId ? `?gameId=${encodeURIComponent(gameId)}` : ""
+  const response = await fetch(`/api/scrape-jobs/current${query}`)
+  if (!response.ok) await parseError(response)
+  return response.json() as Promise<{ job: ScrapeJob | null }>
+}
+
+export async function fetchScrapeJob(id: number) {
+  const response = await fetch(`/api/scrape-jobs/${id}`)
+  if (!response.ok) await parseError(response)
+  return response.json() as Promise<{ job: ScrapeJob }>
+}
+
+export async function stopScrapeJob(id: number) {
+  const response = await fetch(`/api/scrape-jobs/${id}/stop`, { method: "POST" })
+  if (!response.ok) await parseError(response)
+  return response.json() as Promise<{ job: ScrapeJob }>
+}
+
 async function parseError(response: Response) {
   const payload = (await response.json().catch(() => null)) as {
     error?: string
@@ -53,26 +120,14 @@ export async function fetchSnapshots(sellerId: string, gameId?: string) {
   return response.json() as Promise<SnapshotSummary[]>
 }
 
-export async function saveSnapshot(
-  sellerId: string,
-  items: DiamondItem[],
-  gameId: string,
-  gameName?: string,
-) {
-  const response = await fetch(`/api/sellers/${sellerId}/snapshots`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ items, gameId, gameName }),
-  })
+/** A seller's newest scrape for a game, or null when there is none yet. */
+export async function fetchLatestSnapshot(sellerId: string, gameId: string) {
+  const response = await fetch(
+    `/api/sellers/${sellerId}/snapshots/latest?gameId=${encodeURIComponent(gameId)}`,
+  )
+  if (response.status === 404) return null
   if (!response.ok) await parseError(response)
-  return response.json() as Promise<{
-    id: number
-    label: string
-    gameId: string
-    gameName: string | null
-    createdAt: string
-    itemCount: number
-  }>
+  return response.json() as Promise<SnapshotDetail>
 }
 
 export async function loadSnapshot(snapshotId: number) {

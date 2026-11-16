@@ -45,9 +45,10 @@ export interface ComparisonRow {
   snapshot1PPD: string
   snapshot2PPD: string
   ppdChange: string
+  /** The newer scrape's listing, so a row can open it. */
+  listingUrl?: string | null
+  imageUrl?: string | null
 }
-
-export type ScrapeStatus = "idle" | "running" | "paused" | "complete" | "stopped"
 
 export interface CrossSellerListing {
   price: string

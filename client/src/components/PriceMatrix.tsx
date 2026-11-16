@@ -1,12 +1,15 @@
 import { Fragment, useMemo, useState, type ReactNode } from "react"
-import { ArrowDown, ArrowUp } from "lucide-react"
+import { ArrowDown, ArrowUp, ArrowUpRight } from "lucide-react"
 import { Avatar } from "@/components/Avatar"
 import { Group } from "@/components/Group"
+import { PaneToggle } from "@/components/Screen"
 import { SortHeader } from "@/components/SortHeader"
 import { Thumb } from "@/components/Thumb"
-import { formatDiamonds, formatEuro, formatPpd, parsePpd, parseQuantity } from "@/lib/format"
-import { getGameCurrencyLabels } from "@/lib/gameConfig"
+import { PerUnit, Quantity } from "@/components/Units"
+import { UnitSwitch } from "@/components/UnitSwitch"
+import { formatEuro, parsePpd, parseQuantity } from "@/lib/format"
 import { compareNumbers, nextSort, type SortState } from "@/lib/sort"
+import { useValueFormat } from "@/lib/unitMode"
 import { cn } from "@/lib/utils"
 
 export interface MatrixSeller {
@@ -46,6 +49,7 @@ export function PriceMatrix({
   title,
   action,
   scroll,
+  paneToggle,
   className,
 }: {
   rows: MatrixRow[]
@@ -54,11 +58,13 @@ export function PriceMatrix({
   title?: ReactNode
   action?: ReactNode
   scroll?: boolean
+  /** Put the side pane's handle in this card's title row. */
+  paneToggle?: boolean
   className?: string
 }) {
-  const currency = getGameCurrencyLabels(gameId)
-  const unit = currency.perUnitLabel.toLowerCase()
-  const columns = `12.5rem repeat(${sellers.length}, minmax(11.5rem, 1fr))`
+  const value = useValueFormat(gameId)
+  // Pack sizes and per-unit figures use icons instead of words, so columns stay narrow.
+  const columns = `9rem repeat(${sellers.length}, minmax(8.75rem, 1fr))`
 
   const [chosen, setChosen] = useState<SortState>(PACK)
   // A seller that left the market (a game switch) falls back to the pack order.
@@ -79,10 +85,30 @@ export function PriceMatrix({
     )
   }, [rows, sort])
 
+  // Say what a seller sort does: their packs, best value first.
+  const sortedBy = sellers.find((seller) => seller.sellerId === sort.key)
+  const heading =
+    sortedBy && title ? (
+      <span className="flex min-w-0 items-baseline gap-2">
+        <span className="shrink-0">{title}</span>
+        <span className="truncate text-sm leading-5 font-normal text-muted-foreground">
+          {sortedBy.name}'s best value first
+        </span>
+      </span>
+    ) : (
+      title
+    )
+
   return (
     <Group
-      title={title}
-      action={action}
+      title={heading}
+      leading={paneToggle ? <PaneToggle /> : undefined}
+      action={
+        <div className="flex items-center gap-1">
+          {action}
+          <UnitSwitch gameId={gameId} />
+        </div>
+      }
       scroll={scroll}
       className={className}
       bodyClassName="overflow-x-auto"
@@ -99,7 +125,9 @@ export function PriceMatrix({
         </div>
         {sellers.map((seller) => {
           const active = sort.key === seller.sellerId
-          const Arrow = active && sort.dir === "desc" ? ArrowDown : ArrowUp
+          // Best value first either way; the arrow follows the numbers on screen.
+          const shown = value.shownDir(sort.dir)
+          const Arrow = active && shown === "desc" ? ArrowDown : ArrowUp
           return (
             <div
               key={seller.sellerId}
@@ -108,15 +136,15 @@ export function PriceMatrix({
               <button
                 type="button"
                 onClick={() => setChosen(nextSort(sort, seller.sellerId))}
-                aria-sort={active ? (sort.dir === "asc" ? "ascending" : "descending") : undefined}
+                aria-sort={active ? (shown === "asc" ? "ascending" : "descending") : undefined}
                 title={`Sort by ${seller.name}'s value`}
                 className={cn(
                   "group relative flex max-w-full min-w-0 items-center gap-2 rounded-xl py-1 pl-1 text-left transition-colors hover:bg-foreground/8",
                   active ? "pr-7" : "pr-2",
                 )}
               >
-                <Avatar name={seller.name} />
-                <span className="min-w-0 truncate text-base leading-6 font-medium">{seller.name}</span>
+                <Avatar name={seller.name} className="size-7 text-xs" />
+                <span className="min-w-0 truncate text-sm leading-5 font-medium">{seller.name}</span>
                 {active && (
                   <Arrow
                     className="absolute top-1/2 right-2 size-4 -translate-y-1/2 text-foreground"
@@ -128,68 +156,92 @@ export function PriceMatrix({
           )
         })}
 
-        {sorted.map((row) => (
-          <Fragment key={row.key}>
-            <div className="sticky left-0 z-10 flex min-w-0 items-center gap-3 bg-surface py-2.5 pl-3 pr-2">
-              <Thumb src={row.imageUrl} gameId={gameId} className="size-12" />
-              <span className="truncate text-lg leading-7">
-                <span className="font-medium">{formatDiamonds(row.quantity)}</span>{" "}
-                <span className="text-sm text-muted-foreground">{currency.quantityPlural}</span>
-              </span>
-            </div>
-
-            {sellers.map((seller) => {
-              const cell = row.cells[seller.sellerId]
-              const cheapest = row.cheapestSellerId === seller.sellerId
-              if (!cell) {
-                return (
-                  <div
-                    key={seller.sellerId}
-                    className="flex items-center px-1.5 py-2.5 text-sm text-quiet"
+        {sorted.map((row) => {
+          // The picture opens the cheapest listing for this pack.
+          const cheapestUrl = row.cheapestSellerId ? row.cells[row.cheapestSellerId]?.url : null
+          return (
+            <Fragment key={row.key}>
+              <div className="sticky left-0 z-10 flex min-w-0 items-center gap-3 bg-surface py-2.5 pl-3 pr-2">
+                {cheapestUrl ? (
+                  <a
+                    href={cheapestUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="Open the cheapest listing"
+                    className="shrink-0 rounded-xl transition-opacity hover:opacity-80"
                   >
-                    <span className="px-2.5">Not sold</span>
+                    <Thumb src={row.imageUrl} gameId={gameId} className="size-11" />
+                  </a>
+                ) : (
+                  <Thumb src={row.imageUrl} gameId={gameId} className="size-11" />
+                )}
+                <Quantity value={row.quantity} gameId={gameId} className="min-w-0 text-lg leading-7" />
+              </div>
+
+              {sellers.map((seller) => {
+                const cell = row.cells[seller.sellerId]
+                const cheapest = row.cheapestSellerId === seller.sellerId
+                if (!cell) {
+                  return (
+                    <div
+                      key={seller.sellerId}
+                      className="flex items-center px-1.5 py-2.5 text-sm text-quiet"
+                    >
+                      <span className="px-2.5">Not sold</span>
+                    </div>
+                  )
+                }
+                const classes = cn(
+                  "group/cell inline-flex max-w-full min-w-0 flex-col rounded-xl px-2.5 py-1.5 transition-colors",
+                  cheapest
+                    ? "bg-primary-container text-primary-container-foreground"
+                    : "text-foreground",
+                  cell.url &&
+                    (cheapest
+                      ? "hover:bg-[color-mix(in_oklab,var(--primary-container),var(--on-primary-container)_10%)]"
+                      : "hover:bg-foreground/8"),
+                )
+                const content = (
+                  <>
+                    <span className="tabular flex items-center gap-1 whitespace-nowrap text-lg leading-7 font-medium">
+                      {formatEuro(cell.price)}
+                      {cell.url && (
+                        // Shows on hover: the cell opens this seller's Kaleoz listing.
+                        <ArrowUpRight
+                          className="size-3.5 opacity-0 transition-opacity group-hover/cell:opacity-70"
+                          strokeWidth={2}
+                          aria-hidden
+                        />
+                      )}
+                    </span>
+                    <PerUnit
+                      pricePerUnit={cell.pricePerUnit}
+                      gameId={gameId}
+                      className={cn("text-sm leading-5", cheapest ? "opacity-80" : "text-muted-foreground")}
+                    />
+                  </>
+                )
+                return (
+                  <div key={seller.sellerId} className="flex min-w-0 items-center px-1.5 py-2.5">
+                    {cell.url ? (
+                      <a
+                        href={cell.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={`Open ${seller.name}'s listing`}
+                        className={classes}
+                      >
+                        {content}
+                      </a>
+                    ) : (
+                      <span className={classes}>{content}</span>
+                    )}
                   </div>
                 )
-              }
-              const classes = cn(
-                "inline-flex max-w-full min-w-0 flex-col rounded-xl px-2.5 py-1.5 transition-colors",
-                cheapest
-                  ? "bg-primary-container text-primary-container-foreground"
-                  : "text-foreground",
-                cell.url &&
-                  (cheapest
-                    ? "hover:bg-[color-mix(in_oklab,var(--primary-container),var(--on-primary-container)_10%)]"
-                    : "hover:bg-foreground/8"),
-              )
-              const content = (
-                <>
-                  <span className="tabular block whitespace-nowrap text-lg leading-7 font-medium">
-                    {formatEuro(cell.price)}
-                  </span>
-                  <span
-                    className={cn(
-                      "tabular block whitespace-nowrap text-sm leading-5",
-                      cheapest ? "opacity-80" : "text-muted-foreground",
-                    )}
-                  >
-                    {formatPpd(cell.pricePerUnit)} {unit}
-                  </span>
-                </>
-              )
-              return (
-                <div key={seller.sellerId} className="flex min-w-0 items-center px-1.5 py-2.5">
-                  {cell.url ? (
-                    <a href={cell.url} target="_blank" rel="noopener noreferrer" className={classes}>
-                      {content}
-                    </a>
-                  ) : (
-                    <span className={classes}>{content}</span>
-                  )}
-                </div>
-              )
-            })}
-          </Fragment>
-        ))}
+              })}
+            </Fragment>
+          )
+        })}
       </div>
     </Group>
   )

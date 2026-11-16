@@ -1,0 +1,19 @@
+# Copy to .dev.vars for `npm run dev` (gitignored). For production, set each secret with `npx wrangler secret put NAME`
+# (or all at once from a file with `npx wrangler secret bulk`), never in wrangler.jsonc.
+
+# Supabase: the same project and secret (service) key as the website's SUPABASE_URL / SUPABASE_KEY on Render.
+SUPABASE_URL=https://YOUR-PROJECT.supabase.co
+SUPABASE_KEY=
+
+# Who may connect an AI: comma-separated addresses and/or @domains, like the website's ALLOWED_EMAILS.
+# Optional: unset lets any address in, like the website. With exactly one address, the sign-in page doesn't ask for it.
+ALLOWED_EMAILS=you@example.com
+
+# Brevo, as on the website: API key and a verified sender. BREVO_TEMPLATE_ID is optional (it gets params.link).
+BREVO_API_KEY=
+MAIL_FROM=noreply@gotrippin.app
+# BREVO_TEMPLATE_ID=
+
+# Local only. The dev server's own address, and printing sign-in links to the console instead of emailing them.
+PUBLIC_ORIGIN=http://localhost:8790
+DEV_LOG_LINKS=1

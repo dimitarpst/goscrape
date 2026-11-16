@@ -93,7 +93,9 @@ function buildComparison(snapshot1, snapshot2, gameId) {
                 ppdChange:
                     Number.isNaN(ppd1) || Number.isNaN(ppd2)
                         ? "N/A"
-                        : pctChange(ppd1, ppd2)
+                        : pctChange(ppd1, ppd2),
+                listingUrl: item2.listingUrl ?? null,
+                imageUrl: item2.imageUrl ?? null
             };
         })
         .filter(Boolean)
@@ -320,7 +322,8 @@ function summarizeItems(items, limit = 12) {
             itemName: item.itemName,
             quantity: item.diamonds,
             price: item.price,
-            pricePerUnit: item.pricePerDiamond
+            pricePerUnit: item.pricePerDiamond,
+            listingUrl: item.listingUrl ?? null
         }));
 }
 

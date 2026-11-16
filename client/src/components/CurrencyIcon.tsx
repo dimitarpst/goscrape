@@ -3,6 +3,7 @@ import { getGameCurrencyIconUrl } from "@/lib/gameConfig"
 import { cn } from "@/lib/utils"
 
 const SIZE = {
+  xs: "size-3.5",
   sm: "size-4",
   md: "size-5",
   lg: "size-6",

@@ -10,7 +10,8 @@ import { TilesSkeleton } from "@/components/Skeleton"
 import { useSellers } from "@/hooks/useSellers"
 import { fetchCrossCompare } from "@/lib/api"
 import { formatRelative } from "@/lib/datetime"
-import { formatDiamonds, formatEuro, formatPpd } from "@/lib/format"
+import { formatDiamonds, formatEuro } from "@/lib/format"
+import { useValueFormat } from "@/lib/unitMode"
 import { getGameCurrencyLabels } from "@/lib/gameConfig"
 import { sellerStandings } from "@/lib/market"
 import { parseSellerId } from "@/lib/sellers"
@@ -33,7 +34,7 @@ export function SellersPage() {
 
   const bestId = market?.summary.bestOverall?.sellerId ?? null
   const currency = getGameCurrencyLabels(DEFAULT_GAME_ID)
-  const unit = currency.perUnitLabel.toLowerCase()
+  const value = useValueFormat(DEFAULT_GAME_ID)
 
   const tiles = useMemo<SellerTileData[]>(() => {
     const standings = market ? sellerStandings(market) : []
@@ -43,7 +44,7 @@ export function SellersPage() {
         sellerId: seller.sellerId,
         name: seller.name,
         value: standing?.best
-          ? `${formatPpd(standing.best.pricePerUnit)} ${unit}`
+          ? `${value.format(standing.best.pricePerUnit)} ${value.unitLong}`
           : "Not scraped yet",
         note: standing?.best
           ? `${formatDiamonds(standing.best.quantity)} ${currency.quantityPlural} for ${formatEuro(standing.best.price)}`
@@ -55,7 +56,7 @@ export function SellersPage() {
         highlight: seller.sellerId === bestId,
       }
     })
-  }, [bestId, currency.quantityPlural, market, sellers, unit])
+  }, [bestId, currency.quantityPlural, market, sellers, value])
 
   const count = sellers.length
   const firstLoad = loading || market === undefined

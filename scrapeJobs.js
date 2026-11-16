@@ -1,0 +1,294 @@
+// Server-side scrapes. The website and the MCP connector both create a job row;
+// this runner takes queued jobs one at a time, scrapes seller by seller and
+// page by page, writes live progress to the row, and saves a snapshot per
+// seller. Nothing depends on a browser tab staying open.
+
+const GAME_NAMES = {
+    "130": "Mobile Legends: Bang Bang",
+    "525": "Punishing: Gray Raven"
+};
+
+// While awake the server looks for jobs queued by the MCP connector this often.
+const POLL_MS = 5000;
+// A running job whose row hasn't moved for this long lost its server mid-scrape.
+const STALE_MS = 2 * 60 * 1000;
+// Progress writes are throttled; seller boundaries always write.
+const WRITE_EVERY_MS = 700;
+// A job that keeps dying is given up after this many tries.
+const MAX_ATTEMPTS = 2;
+
+const ACTIVE = new Set(["queued", "running"]);
+
+function initialProgress(sellerIds, names) {
+    return {
+        pagesDone: 0,
+        pagesTotal: 0,
+        sellers: sellerIds.map((sellerId) => ({
+            sellerId,
+            name: names.get(sellerId) ?? `Seller ${sellerId}`,
+            status: "waiting",
+            page: 0,
+            totalPages: null,
+            items: 0,
+            snapshotId: null,
+            error: null
+        }))
+    };
+}
+
+async function withRetry(task, attempts = 2) {
+    let lastError;
+    for (let attempt = 1; attempt <= attempts; attempt++) {
+        try {
+            return await task();
+        } catch (error) {
+            lastError = error;
+            if (attempt < attempts) await new Promise((resolve) => setTimeout(resolve, 800));
+        }
+    }
+    throw lastError;
+}
+
+function createScrapeJobRunner({ db, loadSellerContext, fetchFilteredStorePage, extractData, log = console }) {
+    let draining = null;
+    let timer = null;
+    let currentJobId = null;
+
+    /**
+     * Starts a scrape of the given sellers (all followed sellers when none are
+     * given). Only one job runs at a time: asking while one is queued or
+     * running returns that job instead, with `joined: true`.
+     */
+    async function start({ sellerIds, gameId, requestedBy = "web" } = {}) {
+        const active = await db.findActiveScrapeJob();
+        if (active) return { job: active, joined: true };
+
+        const sellers = await db.listSellers();
+        const names = new Map(sellers.map((seller) => [String(seller.sellerId), seller.name]));
+        const wanted = sellerIds?.length
+            ? [...new Set(sellerIds.map(String))]
+            : sellers.map((seller) => String(seller.sellerId));
+        const unknown = wanted.filter((id) => !names.has(id));
+        if (unknown.length > 0) {
+            const error = new Error(`Not a followed seller: ${unknown.join(", ")}. Add it first.`);
+            error.status = 400;
+            throw error;
+        }
+        if (wanted.length === 0) {
+            const error = new Error("No sellers to scrape. Add a seller first.");
+            error.status = 400;
+            throw error;
+        }
+
+        const job = await db.insertScrapeJob({
+            sellerIds: wanted,
+            gameId: String(gameId || "130"),
+            requestedBy,
+            progress: initialProgress(wanted, names)
+        });
+        kick();
+        return { job, joined: false };
+    }
+
+    /** Stops a queued or running job. The runner notices before its next page. */
+    async function stop(id) {
+        const stopped = await db.updateScrapeJob(
+            id,
+            { status: "stopped", finishedAt: new Date().toISOString() },
+            { onlyIfStatus: ["queued", "running"] }
+        );
+        return stopped ?? db.getScrapeJob(id);
+    }
+
+    function kick() {
+        void drain();
+    }
+
+    /** Runs queued jobs until none are left. A second call shares the run in progress. */
+    function drain() {
+        if (draining) return draining;
+        draining = (async () => {
+            try {
+                for (;;) {
+                    const job = await db.claimNextScrapeJob();
+                    if (!job) break;
+                    currentJobId = job.id;
+                    try {
+                        await runJob(job);
+                    } finally {
+                        currentJobId = null;
+                    }
+                }
+            } catch (error) {
+                log.error("Scrape job runner failed:", error.message);
+            } finally {
+                draining = null;
+            }
+        })();
+        return draining;
+    }
+
+    /** Jobs orphaned by a restart are queued again once, then given up. */
+    async function recoverStale() {
+        const stale = await db.listStaleScrapeJobs(STALE_MS);
+        for (const job of stale) {
+            if (job.id === currentJobId) continue; // Slow, not orphaned: it's ours.
+            const retry = job.attempts < MAX_ATTEMPTS;
+            await db.updateScrapeJob(
+                job.id,
+                retry
+                    ? { status: "queued" }
+                    : {
+                          status: "failed",
+                          error: "The server restarted during this scrape. Start it again.",
+                          finishedAt: new Date().toISOString()
+                      },
+                { onlyIfStatus: "running" }
+            );
+        }
+    }
+
+    async function runJob(job) {
+        const progress = job.progress?.sellers
+            ? structuredClone(job.progress)
+            : initialProgress(job.sellerIds, new Map());
+        const gameId = String(job.gameId);
+        let lastWrite = 0;
+        let stopped = false;
+
+        const write = async (force = false) => {
+            const now = Date.now();
+            if (!force && now - lastWrite < WRITE_EVERY_MS) return;
+            lastWrite = now;
+            const updated = await db.updateScrapeJob(job.id, { progress }, { onlyIfStatus: "running" });
+            if (!updated) stopped = true; // Someone stopped it (website or an AI).
+        };
+
+        const isStopped = async () => {
+            if (stopped) return true;
+            const current = await db.getScrapeJob(job.id);
+            stopped = !current || !ACTIVE.has(current.status);
+            return stopped;
+        };
+
+        // Every seller's page count up front, so the progress bar knows the whole run.
+        const pending = progress.sellers.filter((entry) => entry.status !== "done");
+        const contexts = new Map();
+        await Promise.all(
+            pending.map(async (entry) => {
+                try {
+                    const context = await withRetry(() => loadSellerContext(entry.sellerId, gameId));
+                    contexts.set(entry.sellerId, context);
+                    entry.totalPages = context.totalPages;
+                    if (context.sellerName && entry.name.startsWith("Seller ")) entry.name = context.sellerName;
+                } catch (error) {
+                    entry.status = "failed";
+                    entry.error = `Couldn't open the store: ${error.message}`;
+                }
+            })
+        );
+        progress.pagesTotal = progress.sellers.reduce((sum, entry) => sum + (entry.totalPages ?? 0), 0);
+        progress.pagesDone = progress.sellers
+            .filter((entry) => entry.status === "done")
+            .reduce((sum, entry) => sum + (entry.totalPages ?? 0), 0);
+        await write(true);
+
+        for (const entry of progress.sellers) {
+            if (entry.status === "done" || entry.status === "failed") continue;
+            const context = contexts.get(entry.sellerId);
+            entry.status = "scraping";
+            entry.page = 0;
+            entry.items = 0;
+            entry.error = null;
+            await write(true);
+
+            const items = [];
+            try {
+                for (let page = 1; page <= context.totalPages; page++) {
+                    const [html, halt] = await Promise.all([
+                        withRetry(() => fetchFilteredStorePage(entry.sellerId, gameId, page, context.cookies)),
+                        isStopped()
+                    ]);
+                    if (halt) break;
+                    items.push(...extractData(html, gameId));
+                    entry.page = page;
+                    entry.items = items.length;
+                    progress.pagesDone += 1;
+                    await write();
+                }
+
+                if (stopped) {
+                    entry.status = "stopped";
+                } else if (items.length === 0) {
+                    // The seller doesn't sell this game (or has nothing listed).
+                    entry.status = "empty";
+                } else {
+                    entry.status = "saving";
+                    await write(true);
+                    const saved = await db.saveSnapshot(entry.sellerId, items, gameId, GAME_NAMES[gameId] ?? null);
+                    entry.snapshotId = saved.id;
+                    entry.status = "done";
+                }
+            } catch (error) {
+                // A page that fails twice fails the seller: a snapshot with
+                // missing pages would show packs as gone when they aren't.
+                entry.status = "failed";
+                entry.error = error.message;
+                progress.pagesDone += Math.max(0, (context?.totalPages ?? 0) - entry.page);
+            }
+
+            if (stopped) break;
+            await write(true);
+        }
+
+        if (stopped) {
+            for (const entry of progress.sellers) {
+                if (entry.status === "waiting" || entry.status === "scraping") entry.status = "stopped";
+            }
+            await db.updateScrapeJob(job.id, { progress });
+            return;
+        }
+
+        const failed = progress.sellers.filter((entry) => entry.status === "failed").length;
+        const total = progress.sellers.length;
+        await db.updateScrapeJob(
+            job.id,
+            {
+                status: failed === total ? "failed" : "done",
+                progress,
+                error: failed > 0 ? `${failed} of ${total} sellers failed.` : null,
+                finishedAt: new Date().toISOString()
+            },
+            { onlyIfStatus: "running" }
+        );
+    }
+
+    /** Picks up jobs left by a restart and starts watching for queued ones. */
+    function startPolling() {
+        if (timer) return;
+        let ticks = 0;
+        const tick = async () => {
+            // Orphans are rare; look for them every ~30 s, for new jobs every tick.
+            if (ticks++ % 6 === 0) {
+                try {
+                    await recoverStale();
+                } catch (error) {
+                    log.error("Scrape job recovery failed:", error.message);
+                }
+            }
+            kick();
+        };
+        void tick();
+        timer = setInterval(tick, POLL_MS);
+        timer.unref?.();
+    }
+
+    function stopPolling() {
+        if (timer) clearInterval(timer);
+        timer = null;
+    }
+
+    return { start, stop, kick, drain, runJob, recoverStale, startPolling, stopPolling };
+}
+
+module.exports = { createScrapeJobRunner, initialProgress, GAME_NAMES };

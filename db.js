@@ -137,10 +137,17 @@ async function ensureSellerExists(sellerId) {
     }
 }
 
+/** Throws at once when the Supabase settings are missing; no network call. */
+function assertConfigured() {
+    getClient();
+}
+
+// The one-time game backfill used to run here on every boot, downloading every
+// snapshot. It now lives in scripts/backfill-snapshot-games.js; new snapshots
+// are saved with their game already.
 async function initDb() {
     getClient();
     await ensureDefaultSeller();
-    await backfillSnapshotGames();
 }
 
 async function listSellers() {
@@ -578,8 +585,162 @@ async function consumeSignInLink(tokenHash) {
     return data?.email ?? null;
 }
 
+// ── Scrape jobs ────────────────────────────────────────────────────────────
+// A scrape runs on the server as a job row, so it survives a closed tab and
+// can be started (and watched) by the website or by an AI over MCP.
+
+const JOB_COLUMNS =
+    "id, status, game_id, seller_ids, progress, requested_by, attempts, error, created_at, started_at, finished_at, updated_at";
+
+function mapScrapeJob(row) {
+    if (!row) return null;
+    return {
+        id: row.id,
+        status: row.status,
+        gameId: row.game_id,
+        sellerIds: row.seller_ids ?? [],
+        progress: row.progress ?? {},
+        requestedBy: row.requested_by,
+        attempts: row.attempts ?? 0,
+        error: row.error ?? null,
+        createdAt: row.created_at,
+        startedAt: row.started_at ?? null,
+        finishedAt: row.finished_at ?? null,
+        updatedAt: row.updated_at
+    };
+}
+
+const JOB_FIELDS = {
+    status: "status",
+    progress: "progress",
+    error: "error",
+    attempts: "attempts",
+    startedAt: "started_at",
+    finishedAt: "finished_at"
+};
+
+async function insertScrapeJob({ sellerIds, gameId, requestedBy = "web", progress = {} }) {
+    const { data, error } = await getClient()
+        .from("scrape_jobs")
+        .insert({
+            seller_ids: sellerIds,
+            game_id: String(gameId || DEFAULT_GAME_ID),
+            requested_by: requestedBy,
+            progress
+        })
+        .select(JOB_COLUMNS)
+        .single();
+    if (error) throw new Error(error.message);
+    return mapScrapeJob(data);
+}
+
+async function getScrapeJob(id) {
+    const { data, error } = await getClient()
+        .from("scrape_jobs")
+        .select(JOB_COLUMNS)
+        .eq("id", id)
+        .maybeSingle();
+    if (error) throw new Error(error.message);
+    return mapScrapeJob(data);
+}
+
+/** The job that is queued or running right now, if any (oldest first). */
+async function findActiveScrapeJob() {
+    const { data, error } = await getClient()
+        .from("scrape_jobs")
+        .select(JOB_COLUMNS)
+        .in("status", ["queued", "running"])
+        .order("created_at", { ascending: true })
+        .limit(1)
+        .maybeSingle();
+    if (error) throw new Error(error.message);
+    return mapScrapeJob(data);
+}
+
+/** The newest job, optionally for one game: what the website shows on arrival. */
+async function latestScrapeJob(gameId) {
+    let query = getClient()
+        .from("scrape_jobs")
+        .select(JOB_COLUMNS)
+        .order("created_at", { ascending: false })
+        .limit(1);
+    if (gameId) query = query.eq("game_id", String(gameId));
+    const { data, error } = await query.maybeSingle();
+    if (error) throw new Error(error.message);
+    return mapScrapeJob(data);
+}
+
+async function listScrapeJobs(limit = 10) {
+    const { data, error } = await getClient()
+        .from("scrape_jobs")
+        .select(JOB_COLUMNS)
+        .order("created_at", { ascending: false })
+        .limit(limit);
+    if (error) throw new Error(error.message);
+    return (data ?? []).map(mapScrapeJob);
+}
+
+/**
+ * Patches a job. `onlyIfStatus` makes it conditional, so a job someone just
+ * stopped is never flipped back to running or done.
+ */
+async function updateScrapeJob(id, patch, { onlyIfStatus } = {}) {
+    const row = { updated_at: new Date().toISOString() };
+    for (const [key, column] of Object.entries(JOB_FIELDS)) {
+        if (patch[key] !== undefined) row[column] = patch[key];
+    }
+    let query = getClient().from("scrape_jobs").update(row).eq("id", id);
+    if (onlyIfStatus) query = query.in("status", [].concat(onlyIfStatus));
+    const { data, error } = await query.select(JOB_COLUMNS).maybeSingle();
+    if (error) throw new Error(error.message);
+    return mapScrapeJob(data);
+}
+
+/** Takes the oldest queued job and marks it running; null when none is waiting. */
+async function claimNextScrapeJob() {
+    const { data, error } = await getClient()
+        .from("scrape_jobs")
+        .select(JOB_COLUMNS)
+        .eq("status", "queued")
+        .order("created_at", { ascending: true })
+        .limit(1)
+        .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!data) return null;
+    return updateScrapeJob(
+        data.id,
+        {
+            status: "running",
+            startedAt: data.started_at ?? new Date().toISOString(),
+            attempts: (data.attempts ?? 0) + 1
+        },
+        { onlyIfStatus: "queued" }
+    );
+}
+
+/** Running jobs nobody has touched for a while: their server went away mid-scrape. */
+async function listStaleScrapeJobs(olderThanMs) {
+    const cutoff = new Date(Date.now() - olderThanMs).toISOString();
+    const { data, error } = await getClient()
+        .from("scrape_jobs")
+        .select(JOB_COLUMNS)
+        .eq("status", "running")
+        .lt("updated_at", cutoff);
+    if (error) throw new Error(error.message);
+    return (data ?? []).map(mapScrapeJob);
+}
+
 module.exports = {
+    assertConfigured,
     initDb,
+    insertScrapeJob,
+    getScrapeJob,
+    findActiveScrapeJob,
+    latestScrapeJob,
+    listScrapeJobs,
+    updateScrapeJob,
+    claimNextScrapeJob,
+    listStaleScrapeJobs,
     createSignInLink,
     consumeSignInLink,
     listSellers,

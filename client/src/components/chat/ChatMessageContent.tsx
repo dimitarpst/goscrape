@@ -5,37 +5,58 @@ interface ChatMessageContentProps {
   content: string
 }
 
+// [label](https://…), **bold**, or a bare https:// address (trailing punctuation left out).
+// Only http(s) links are made clickable, so a reply can never carry a javascript: link.
+const INLINE =
+  /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|\*\*(.+?)\*\*|(https?:\/\/[^\s<>()]*[^\s<>().,;:!?'"])/g
+
+function ExternalLink({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="font-medium text-primary underline decoration-primary/40 underline-offset-2 transition-colors hover:decoration-primary"
+    >
+      {children}
+    </a>
+  )
+}
+
 function parseInlineMarkdown(text: string): ReactNode[] {
   const nodes: ReactNode[] = []
   let cursor = 0
   let key = 0
 
-  while (cursor < text.length) {
-    const open = text.indexOf("**", cursor)
-    if (open === -1) {
-      if (cursor < text.length) nodes.push(text.slice(cursor))
-      break
+  for (const match of text.matchAll(INLINE)) {
+    const start = match.index ?? 0
+    if (start > cursor) nodes.push(text.slice(cursor, start))
+
+    const [whole, label, href, bold, bare] = match
+    if (href) {
+      nodes.push(
+        <ExternalLink key={key++} href={href}>
+          {label}
+        </ExternalLink>,
+      )
+    } else if (bold !== undefined) {
+      nodes.push(
+        <strong key={key++} className="font-medium">
+          {parseInlineMarkdown(bold)}
+        </strong>,
+      )
+    } else if (bare) {
+      nodes.push(
+        <ExternalLink key={key++} href={bare}>
+          {bare}
+        </ExternalLink>,
+      )
     }
 
-    if (open > cursor) {
-      nodes.push(text.slice(cursor, open))
-    }
-
-    const close = text.indexOf("**", open + 2)
-    if (close === -1) {
-      nodes.push(text.slice(open))
-      break
-    }
-
-    nodes.push(
-      <strong key={key++} className="font-medium">
-        {text.slice(open + 2, close)}
-      </strong>,
-    )
-
-    cursor = close + 2
+    cursor = start + whole.length
   }
 
+  if (cursor < text.length) nodes.push(text.slice(cursor))
   return nodes
 }
 

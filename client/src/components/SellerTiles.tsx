@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 import { Link } from "react-router-dom"
 import { Avatar } from "@/components/Avatar"
+import { Skeleton } from "@/components/Skeleton"
 import { cn } from "@/lib/utils"
 
 export interface SellerTileData {
@@ -14,6 +15,8 @@ export interface SellerTileData {
   meta?: ReactNode
   to: string
   highlight?: boolean
+  /** The name is known but the prices aren't yet: placeholder lines under it. */
+  loading?: boolean
 }
 
 /**
@@ -48,7 +51,14 @@ export function SellerTiles({
           <span className="w-full truncate text-base leading-6 font-medium lg:text-lg lg:leading-7">
             {tile.name}
           </span>
-          {tile.value !== undefined && (
+          {tile.loading && (
+            <span className="flex w-full flex-col items-center gap-2 pt-1" aria-hidden>
+              <Skeleton className="h-4 w-32" />
+              <Skeleton className="h-3 w-28" />
+              <Skeleton className="h-3 w-20" />
+            </span>
+          )}
+          {!tile.loading && tile.value !== undefined && (
             <span
               className={cn(
                 "tabular text-sm leading-5 lg:text-base lg:leading-6",

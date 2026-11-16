@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useState } from "react"
+import { ArrowUpRight } from "lucide-react"
 import { Link, useParams, useSearchParams } from "react-router-dom"
 import { Thumb } from "@/components/Thumb"
+import { PerUnit, Quantity } from "@/components/Units"
+import { UnitSwitch } from "@/components/UnitSwitch"
 import { Group } from "@/components/Group"
 import { Hero, type HeroChip } from "@/components/Hero"
 import { OptionDialog, type DialogOption } from "@/components/OptionDialog"
 import { Pills } from "@/components/Pills"
 import { Row } from "@/components/Row"
-import { Screen } from "@/components/Screen"
+import { PaneToggle, Screen } from "@/components/Screen"
 import { ListSkeleton } from "@/components/Skeleton"
 import { ScreenTopBar } from "@/components/ScreenTopBar"
 import { SortHeader } from "@/components/SortHeader"
@@ -20,7 +23,7 @@ import {
   parseChangePercent,
 } from "@/lib/comparison"
 import { formatRelative, formatSnapshotShort, snapshotSortTime } from "@/lib/datetime"
-import { formatDiamonds, formatEuro, parseQuantity } from "@/lib/format"
+import { formatEuro, parseQuantity } from "@/lib/format"
 import { getGameCurrencyLabels, isMobileLegendsGame, resolveGameName } from "@/lib/gameConfig"
 import { filterGlobalItems } from "@/lib/regionFilters"
 import { compareNumbers, nextSort, type SortState } from "@/lib/sort"
@@ -288,16 +291,17 @@ export function ChangesPage() {
             comparing && "stale",
           )}
         >
-          <Group title="By pack" scroll>
+          <Group title="By pack" leading={<PaneToggle />} action={<UnitSwitch gameId={gameId} />} scroll>
             <div className="hidden items-center gap-4 px-3 pb-2 lg:flex">
               <span className="w-12 shrink-0" />
-              <span className="w-44 shrink-0">{header("pack", "Pack")}</span>
+              <span className="w-28 shrink-0">{header("pack", "Pack")}</span>
               <span className="min-w-0 flex-1 text-xs font-medium tracking-wide text-quiet uppercase">
                 Listing
               </span>
               <span className="flex w-28 shrink-0 justify-end">{header("then", "Then", "right")}</span>
               <span className="flex w-28 shrink-0 justify-end">{header("now", "Now", "right")}</span>
-              <span className="flex w-28 shrink-0 justify-end">{header("change", "Change", "right")}</span>
+              <span className="flex w-20 shrink-0 justify-end">{header("change", "Change", "right")}</span>
+              <span className="w-5 shrink-0" />
             </div>
             {shown.length === 0 ? (
               <p className="px-3 py-3 text-base text-muted-foreground">Nothing in this group.</p>
@@ -316,17 +320,26 @@ export function ChangesPage() {
                     : change === 0
                       ? "same"
                       : `${change > 0 ? "+" : "−"}${Math.abs(change).toFixed(1)}%`
+                // A row opens the newer scrape's Kaleoz listing, like on the seller page.
+                const Tag = row.listingUrl ? "a" : "div"
                 return (
-                  <div
+                  <Tag
                     key={`${row.itemName}-${index}`}
-                    className="flex items-center gap-3 rounded-2xl px-3 py-2.5 lg:gap-4 lg:py-3"
+                    {...(row.listingUrl
+                      ? { href: row.listingUrl, target: "_blank", rel: "noopener noreferrer" }
+                      : {})}
+                    className={cn(
+                      "flex items-center gap-3 rounded-2xl px-3 py-2.5 transition-colors duration-150 lg:gap-4 lg:py-3",
+                      row.listingUrl && "hover:bg-foreground/8",
+                    )}
                   >
-                    <Thumb gameId={gameId} className="lg:size-12" />
-                    <span className="min-w-0 flex-1 lg:w-44 lg:flex-none">
-                      <span className="block truncate text-base leading-6 lg:text-lg lg:leading-7">
-                        <span className="font-medium">{formatDiamonds(row.snapshot2Diamonds)}</span>{" "}
-                        <span className="text-sm text-muted-foreground">{currency.quantityPlural}</span>
-                      </span>
+                    <Thumb src={row.imageUrl} gameId={gameId} className="lg:size-12" />
+                    <span className="min-w-0 flex-1 lg:w-28 lg:flex-none">
+                      <Quantity
+                        value={row.snapshot2Diamonds}
+                        gameId={gameId}
+                        className="max-w-full text-base leading-6 lg:text-lg lg:leading-7"
+                      />
                       <span className="block truncate text-sm leading-5 text-muted-foreground lg:hidden">
                         {row.itemName}
                       </span>
@@ -334,19 +347,36 @@ export function ChangesPage() {
                     <span className="hidden min-w-0 flex-1 truncate text-sm text-muted-foreground lg:block">
                       {row.itemName}
                     </span>
-                    <span className="tabular hidden w-28 shrink-0 text-right text-base text-muted-foreground lg:block">
-                      {formatEuro(row.snapshot1Price)}
+                    <span className="tabular hidden w-28 shrink-0 text-right text-muted-foreground lg:block">
+                      <span className="block text-base leading-6">{formatEuro(row.snapshot1Price)}</span>
+                      <PerUnit
+                        pricePerUnit={row.snapshot1PPD}
+                        gameId={gameId}
+                        className="justify-end text-sm leading-5 text-quiet"
+                      />
                     </span>
-                    <span className="tabular shrink-0 text-right text-base leading-6 font-medium lg:w-28 lg:text-lg lg:leading-7">
-                      {formatEuro(row.snapshot2Price)}
-                      <span className="block text-xs leading-4 font-normal text-muted-foreground lg:hidden">
+                    <span className="tabular shrink-0 text-right lg:w-28">
+                      <span className="block text-base leading-6 font-medium lg:text-lg lg:leading-7">
+                        {formatEuro(row.snapshot2Price)}
+                      </span>
+                      <PerUnit
+                        pricePerUnit={row.snapshot2PPD}
+                        gameId={gameId}
+                        className="flex justify-end text-xs leading-4 text-muted-foreground lg:text-sm lg:leading-5"
+                      />
+                      <span className="block text-xs leading-4 text-muted-foreground lg:hidden">
                         was {formatEuro(row.snapshot1Price)}
                       </span>
                     </span>
-                    <span className={cn("tabular w-14 shrink-0 text-right text-sm font-medium lg:w-28 lg:text-base", tone)}>
+                    <span className={cn("tabular w-14 shrink-0 text-right text-sm font-medium lg:w-20 lg:text-base", tone)}>
                       {label}
                     </span>
-                  </div>
+                    {row.listingUrl ? (
+                      <ArrowUpRight className="size-5 shrink-0 text-quiet" strokeWidth={1.75} />
+                    ) : (
+                      <span className="hidden w-5 shrink-0 lg:block" />
+                    )}
+                  </Tag>
                 )
               })
             )}

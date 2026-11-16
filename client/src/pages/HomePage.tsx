@@ -14,11 +14,14 @@ import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { useAccess } from "@/context/AccessContext"
 import { useRegisterPageContext } from "@/context/ChatContext"
-import { useBatchScraper } from "@/hooks/useBatchScraper"
+import { useScrapeJob } from "@/hooks/useScrapeJob"
+import { ScrapeProgress } from "@/components/ScrapeProgress"
+import { SellerPickDialog } from "@/components/SellerPickDialog"
 import { useSellers } from "@/hooks/useSellers"
 import { fetchCrossCompare } from "@/lib/api"
 import { formatRelative, snapshotSortTime } from "@/lib/datetime"
-import { formatDiamonds, formatEuro, formatPpd, parsePpd, parseQuantity } from "@/lib/format"
+import { formatDiamonds, formatEuro, parsePpd, parseQuantity } from "@/lib/format"
+import { useValueFormat } from "@/lib/unitMode"
 import {
   PGR_GAME_ID,
   getGameCurrencyLabels,
@@ -110,11 +113,14 @@ export function HomePage() {
   }
   const gameName = resolveGameName(gameId, result?.data?.gameName)
   const currency = getGameCurrencyLabels(gameId)
-  const batch = useBatchScraper(gameId, gameName)
-  const scraping = batch.isRunning || batch.isPaused
+  const value = useValueFormat(gameId)
+  // Scrapes run on the server; this follows one started here, in another tab or by an AI.
+  const scrape = useScrapeJob(gameId)
+  const scraping = scrape.active
+  const [picking, setPicking] = useState(false)
 
   // Changes once per finished scrape, so the market reloads afterwards.
-  const refreshKey = batch.isComplete ? batch.runId : 0
+  const refreshKey = scrape.finishedId
   const key = `${gameId}:${maxDiamonds}:${refreshKey}`
 
   useEffect(() => {
@@ -240,7 +246,7 @@ export function HomePage() {
     return sellerStandings(data).map((seller) => ({
       sellerId: seller.sellerId,
       name: seller.name,
-      value: seller.best ? `${formatPpd(seller.best.pricePerUnit)} ${currency.perUnitLabel.toLowerCase()}` : "No prices",
+      value: seller.best ? `${value.format(seller.best.pricePerUnit)} ${value.unitLong}` : "No prices",
       note: seller.best
         ? `${formatDiamonds(seller.best.quantity)} ${currency.quantityPlural} for ${formatEuro(seller.best.price)}`
         : undefined,
@@ -268,13 +274,6 @@ export function HomePage() {
     title = "Hello"
     status = "Which game?"
     line = "Pick one to see who sells it cheapest. You can switch any time."
-  } else if (scraping) {
-    title = batch.isPaused ? "Paused" : "Scraping…"
-    status = batch.currentSellerName || null
-    line =
-      batch.sellerCount > 0
-        ? `Seller ${batch.currentSellerIndex + 1} of ${batch.sellerCount} · page ${Math.min(batch.currentPage, batch.currentSellerTotalPages)} of ${batch.currentSellerTotalPages}`
-        : "Getting ready…"
   } else if (firstLoad) {
     title = ""
   } else if (error) {
@@ -288,18 +287,12 @@ export function HomePage() {
     line = `Scrape your sellers to see ${gameName} prices.`
   } else {
     title = best.sellerName
-    status = `${formatPpd(best.pricePerUnit)} ${currency.perUnitLabel.toLowerCase()}`
+    status = `${value.format(best.pricePerUnit)} ${value.unitLong}`
     line = `Cheapest right now · ${formatDiamonds(best.quantity)} ${currency.quantityPlural} for ${formatEuro(best.price)}`
     chip = {
       value: `${data?.sellers.length ?? 0} sellers`,
       label: `updated ${updated}`,
     }
-  }
-
-  const scrapeAll = () => {
-    void batch.start(
-      sellers.map((seller) => ({ sellerId: seller.sellerId, sellerName: seller.name })),
-    )
   }
 
   // When the card is folded, the sellers still show as a strip of avatars in its title row.
@@ -334,16 +327,28 @@ export function HomePage() {
             />
           )}
 
-          <Hero
-            className="mt-10 lg:mt-auto"
-            gameId={gameId}
-            title={title}
-            status={status}
-            line={line}
-            chip={chip}
-            busy={scraping}
-            loading={firstLoad}
-          />
+          {scrape.job && !asking ? (
+            <ScrapeProgress
+              className="mt-8 lg:mt-auto"
+              job={scrape.job}
+              percent={scrape.percent}
+              onStop={() => void scrape.stop()}
+              onDismiss={scrape.dismiss}
+            />
+          ) : (
+            <Hero
+              // Compact once prices show: the grid is what matters on Home.
+              compact={!asking}
+              className="mt-10 lg:mt-auto"
+              gameId={gameId}
+              title={title}
+              status={status}
+              line={line}
+              chip={chip}
+              busy={scraping}
+              loading={firstLoad}
+            />
+          )}
 
           {asking && (
             <Pills
@@ -354,26 +359,45 @@ export function HomePage() {
             />
           )}
 
-          <div className="mt-8">
-            {asking ? null : scraping ? (
-              <Button variant="outline" size="lg" className="w-full" onClick={batch.stop}>
-                Stop
-              </Button>
-            ) : !sellersLoading && sellers.length === 0 ? (
-              <Button size="lg" className="w-full" render={<Link to="/sellers" />}>
-                Add a seller
-              </Button>
-            ) : (
-              <Button
-                size="lg"
-                className="w-full"
-                onClick={scrapeAll}
-                disabled={sellersLoading || (loading && !data)}
-              >
-                Scrape now
-              </Button>
-            )}
-          </div>
+          {/* While a scrape runs, its panel above has the Stop button. */}
+          {!asking && !scraping && (
+            <div className="mt-8">
+              {!sellersLoading && sellers.length === 0 ? (
+                <Button size="lg" className="w-full" render={<Link to="/sellers" />}>
+                  Add a seller
+                </Button>
+              ) : (
+                <>
+                  <Button
+                    size="lg"
+                    className="w-full"
+                    onClick={() => void scrape.start()}
+                    disabled={sellersLoading || scrape.starting}
+                  >
+                    {scrape.starting ? "Starting…" : "Scrape now"}
+                  </Button>
+                  {sellers.length > 1 && (
+                    <Button
+                      variant="quiet"
+                      size="sm"
+                      className="mt-2 w-full"
+                      onClick={() => setPicking(true)}
+                      disabled={sellersLoading || scrape.starting}
+                    >
+                      Choose sellers…
+                    </Button>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+
+          <SellerPickDialog
+            open={picking}
+            onOpenChange={setPicking}
+            sellers={sellers.map((seller) => ({ sellerId: seller.sellerId, name: seller.name }))}
+            onScrape={(sellerIds) => void scrape.start(sellerIds)}
+          />
 
           <FooterLinks className="mt-auto hidden justify-center gap-2 pt-8 lg:flex" />
         </>
@@ -387,7 +411,21 @@ export function HomePage() {
             collapsed={!sellersOpen}
             onToggle={toggleSellers}
           >
-            <TilesSkeleton count={Math.max(sellers.length, 2)} />
+            {/* The seller list arrives well before the prices: show the names
+                straight away, with placeholders where their prices will go. */}
+            {sellers.length > 1 ? (
+              <SellerTiles
+                className="px-1"
+                tiles={sellers.map((seller) => ({
+                  sellerId: seller.sellerId,
+                  name: seller.name,
+                  to: `/seller/${seller.sellerId}?gameId=${gameId}`,
+                  loading: true,
+                }))}
+              />
+            ) : (
+              <TilesSkeleton count={Math.max(sellers.length, 2)} />
+            )}
           </Group>
           <ListSkeleton title="Cheapest by pack" scroll className="mt-4 lg:mt-0" />
         </>
@@ -423,7 +461,10 @@ export function HomePage() {
             title={data && data.sellers.length > 1 ? "Price by seller" : "Prices"}
             action={largeToggle || null}
             scroll
-            className={cn("hidden lg:flex", loading && "stale")}
+            paneToggle
+            // Never squeezed to a sliver when the Sellers card is open: past
+            // this height the page scrolls instead.
+            className={cn("hidden lg:flex lg:min-h-[26rem]", loading && "stale")}
           />
         </>
       )}

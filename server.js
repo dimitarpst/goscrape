@@ -3,7 +3,13 @@
 const express = require("express");
 const axios = require("axios");
 const path = require("path");
-const { JSDOM } = require("jsdom");
+// jsdom is the heaviest module here (most of the boot time on Render's small
+// instance), and only scraping needs it, so it loads on the first scrape.
+let JSDOMClass = null;
+function parseHtml(html) {
+    if (!JSDOMClass) JSDOMClass = require("jsdom").JSDOM;
+    return new JSDOMClass(html).window.document;
+}
 const { calculateCheckoutPrice } = require("./checkoutPricing");
 const db = require("./db");
 const { createAskHandler } = require("./chat");
@@ -11,10 +17,13 @@ const { buildCrossSellerComparison } = require("./comparison");
 const { prepareItemsForCompare, ML_DEFAULT_MAX_DIAMONDS } = require("./filters");
 const { createListingUrlEnricher } = require("./listingUrls");
 const { configureHosting } = require("./hosting");
+const { createScrapeJobRunner } = require("./scrapeJobs");
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
 const KALEOZ_BASE = "https://www.kaleoz.com";
+// A hung Kaleoz request must not stall a scrape job forever.
+const KALEOZ_TIMEOUT_MS = 30000;
 const DEFAULT_GAME_ID = "130";
 const PGR_GAME_ID = "525";
 const USER_AGENT =
@@ -44,7 +53,8 @@ function parseCookies(setCookieHeader) {
 
 async function fetchSellerPageHtml(sellerId) {
     const response = await axios.get(sellerStoreUrl(sellerId), {
-        headers: { "User-Agent": USER_AGENT }
+        headers: { "User-Agent": USER_AGENT },
+        timeout: KALEOZ_TIMEOUT_MS
     });
 
     return {
@@ -54,7 +64,7 @@ async function fetchSellerPageHtml(sellerId) {
 }
 
 function parseSellerName(html, sellerId) {
-    const { document } = new JSDOM(html).window;
+    const document = parseHtml(html);
     return (
         document.querySelector(".seller_info .name")?.textContent?.trim() ||
         document.title.split("｜")[0]?.trim() ||
@@ -63,7 +73,7 @@ function parseSellerName(html, sellerId) {
 }
 
 function parseGames(html) {
-    const { document } = new JSDOM(html).window;
+    const document = parseHtml(html);
     const select = document.querySelector("#game_name");
 
     if (!select) return [];
@@ -88,6 +98,7 @@ async function postKaleozAjax(path, data, cookies, sellerId) {
                 Cookie: cookies,
                 Referer: sellerStoreUrl(sellerId)
             },
+            timeout: KALEOZ_TIMEOUT_MS,
             responseType: path === "/ajax/seller-store" ? "text" : "json",
             validateStatus: () => true
         }
@@ -364,7 +375,7 @@ function extractListingUrl(item) {
 }
 
 function extractData(html, gameId = DEFAULT_GAME_ID) {
-    const { document } = new JSDOM(html).window;
+    const document = parseHtml(html);
     const productList = document.querySelector("#product_list");
 
     let items = [];
@@ -430,6 +441,63 @@ const listingUrlEnricher = createListingUrlEnricher({
     loadSellerContext,
     fetchFilteredStorePage,
     extractData
+});
+
+const scrapeJobs = createScrapeJobRunner({
+    db,
+    loadSellerContext,
+    fetchFilteredStorePage,
+    extractData
+});
+
+function jobError(res, error) {
+    res.status(error.status || 500).json({ error: error.message });
+}
+
+// Start a scrape on the server: { gameId, sellerIds? } (all followed sellers
+// when sellerIds is empty). One job at a time; asking during one returns it.
+app.post("/api/scrape-jobs", async (req, res) => {
+    const { gameId, sellerIds } = req.body ?? {};
+    if (sellerIds !== undefined && !Array.isArray(sellerIds)) {
+        return res.status(400).json({ error: "sellerIds must be a list" });
+    }
+    try {
+        const { job, joined } = await scrapeJobs.start({ gameId, sellerIds, requestedBy: "web" });
+        res.status(joined ? 200 : 202).json({ job, joined });
+    } catch (error) {
+        jobError(res, error);
+    }
+});
+
+// The newest job (running or finished), so a page can pick up a scrape that
+// started elsewhere, e.g. by an AI.
+app.get("/api/scrape-jobs/current", async (req, res) => {
+    try {
+        const active = await db.findActiveScrapeJob();
+        res.json({ job: active ?? (await db.latestScrapeJob(req.query.gameId)) });
+    } catch (error) {
+        jobError(res, error);
+    }
+});
+
+app.get("/api/scrape-jobs/:id", async (req, res) => {
+    try {
+        const job = await db.getScrapeJob(Number(req.params.id));
+        if (!job) return res.status(404).json({ error: "No such scrape" });
+        res.json({ job });
+    } catch (error) {
+        jobError(res, error);
+    }
+});
+
+app.post("/api/scrape-jobs/:id/stop", async (req, res) => {
+    try {
+        const job = await scrapeJobs.stop(Number(req.params.id));
+        if (!job) return res.status(404).json({ error: "No such scrape" });
+        res.json({ job });
+    } catch (error) {
+        jobError(res, error);
+    }
 });
 
 async function getEnrichedSnapshot(snapshotId, { enrich = true } = {}) {
@@ -521,6 +589,28 @@ app.delete("/api/snapshots/:snapshotId", async (req, res) => {
 
         await db.deleteSnapshot(Number(req.params.snapshotId));
         res.status(204).end();
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+// The newest scrape for a seller and game in one call, so a seller page can
+// load its prices alongside the scrape list instead of after it.
+app.get("/api/sellers/:sellerId/snapshots/latest", async (req, res) => {
+    try {
+        const latest = await db.getLatestSnapshotSummary(req.params.sellerId, req.query.gameId);
+        if (!latest) return res.status(404).json({ error: "No scrapes yet" });
+        const snapshot = await getEnrichedSnapshot(latest.id, { enrich: res.locals.isAdmin });
+        if (!snapshot) return res.status(404).json({ error: "No scrapes yet" });
+        res.json({
+            id: snapshot.id,
+            sellerId: snapshot.sellerId,
+            gameId: snapshot.gameId,
+            gameName: snapshot.gameName,
+            label: snapshot.label,
+            createdAt: snapshot.createdAt,
+            items: snapshot.items
+        });
     } catch (error) {
         res.status(500).json({ error: error.message });
     }
@@ -741,18 +831,19 @@ function registerClientRoutes() {
 
 async function startServer() {
     try {
-        await db.initDb();
-        const snapshots = await db.listSnapshots(db.DEFAULT_SELLER_ID);
-
-        const sellerCount = (await db.listSellers()).length;
+        // Fail fast on missing Supabase settings, without waiting on the network.
+        db.assertConfigured();
 
         registerClientRoutes();
 
         const server = app.listen(PORT, "0.0.0.0", () => {
             console.log(`🚀 Server running at http://localhost:${PORT}`);
-            console.log(
-                `☁️ Supabase ready — ${sellerCount} seller(s), ${snapshots.length} Elitedias snapshot(s)`
-            );
+            // Housekeeping runs once the port is open, so a cold start on Render serves sooner.
+            db.initDb()
+                .then(() => console.log("☁️ Supabase ready"))
+                .catch((error) => console.error("Supabase setup failed:", error.message));
+            // Runs scrapes queued by the website or by an AI, and resumes any a restart cut short.
+            scrapeJobs.startPolling();
         });
 
         server.on("error", (error) => {
@@ -777,5 +868,9 @@ if (require.main === module) {
 module.exports = {
     app,
     getEnrichedSnapshot,
-    listingUrlEnricher
+    listingUrlEnricher,
+    scrapeJobs,
+    loadSellerContext,
+    fetchFilteredStorePage,
+    extractData
 };

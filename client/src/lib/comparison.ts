@@ -118,7 +118,7 @@ export function buildComparison(
   )
 
   return snapshot2
-    .map((item2) => {
+    .map((item2): ComparisonRow | null => {
       const item1 = snapshot1Map[getComparisonKey(item2, gameId)]
       if (!item1) return null
 
@@ -155,6 +155,8 @@ export function buildComparison(
           Number.isNaN(ppd1) || Number.isNaN(ppd2)
             ? "N/A"
             : pctChange(ppd1, ppd2),
+        listingUrl: item2.listingUrl ?? null,
+        imageUrl: item2.imageUrl ?? null,
       }
     })
     .filter((row): row is ComparisonRow => row !== null)

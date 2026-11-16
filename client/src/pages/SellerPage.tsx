@@ -13,17 +13,20 @@ import { ListSkeleton } from "@/components/Skeleton"
 import { Button } from "@/components/ui/button"
 import { Check, Trash2 } from "lucide-react"
 import { useRegisterPageContext } from "@/context/ChatContext"
-import { useScraper } from "@/hooks/useScraper"
+import { useScrapeJob } from "@/hooks/useScrapeJob"
+import { ScrapeProgress } from "@/components/ScrapeProgress"
 import { useSellers } from "@/hooks/useSellers"
 import {
   deleteSnapshot,
+  fetchLatestSnapshot,
   fetchSnapshots,
   loadSnapshot,
-  saveSnapshot,
+  type SnapshotDetail,
   type SnapshotSummary,
 } from "@/lib/api"
 import { formatRelative, formatSnapshotShort, snapshotSortTime } from "@/lib/datetime"
-import { formatDiamonds, formatEuro, formatPpd } from "@/lib/format"
+import { formatDiamonds, formatEuro } from "@/lib/format"
+import { useValueFormat } from "@/lib/unitMode"
 import {
   PGR_GAME_ID,
   getGameCurrencyLabels,
@@ -82,8 +85,9 @@ export function SellerPage() {
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
   const [market, setMarket] = useState<{ key: string; data: CrossSellerResponse | null } | null>(null)
 
-  const scraper = useScraper(sellerId, gameId, false)
-  const savedRunRef = useRef<number | null>(null)
+  // Scrapes run on the server as jobs; this one follows any that's under way.
+  const scrape = useScrapeJob(gameId)
+  const handledRunRef = useRef(0)
 
   const snapshotsLoaded = snapshotState?.key === listKey
   const snapshots = useMemo(
@@ -97,6 +101,7 @@ export function SellerPage() {
     games.find((game) => game.id === gameId)?.name,
   )
   const currency = getGameCurrencyLabels(gameId)
+  const value = useValueFormat(gameId)
   const isMl = isMobileLegendsGame(gameId)
 
   useRegisterPageContext({ page: "seller", sellerId, sellerName: seller?.name, gameId, gameName })
@@ -111,14 +116,23 @@ export function SellerPage() {
     }
   }, [sellerId])
 
+  // The newest scrape is fetched alongside the list, not after it, so prices
+  // show one round trip sooner. Used below when the list agrees it's the one.
+  const latestRef = useRef<{ key: string; promise: Promise<SnapshotDetail | null> } | null>(null)
+
   useEffect(() => {
     let ignore = false
+    if (!snapshotParam) {
+      latestRef.current = { key: listKey, promise: fetchLatestSnapshot(sellerId, gameId).catch(() => null) }
+    }
     fetchSnapshots(sellerId, gameId)
       .then((list) => !ignore && setSnapshotState({ key: listKey, list: sortSnapshots(list) }))
       .catch(() => !ignore && setSnapshotState({ key: listKey, list: [] }))
     return () => {
       ignore = true
     }
+    // Only on a new seller or game; picking a past scrape doesn't refetch the list.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gameId, listKey, sellerId])
 
   // The URL may name a past scrape; otherwise the latest one is shown.
@@ -130,7 +144,11 @@ export function SellerPage() {
   useEffect(() => {
     if (viewingId === null) return
     let ignore = false
-    loadSnapshot(viewingId)
+    const early = latestRef.current?.key === listKey ? latestRef.current.promise : null
+    const pending = early
+      ? early.then((latest) => (latest?.id === viewingId ? latest : loadSnapshot(viewingId)))
+      : loadSnapshot(viewingId)
+    pending
       .then((snapshot) => !ignore && setItemState({ id: viewingId, listKey, items: snapshot.items }))
       .catch((error) => {
         if (ignore) return
@@ -167,43 +185,29 @@ export function SellerPage() {
   )
   const itemsLoading = viewingId !== null && itemState?.id !== viewingId
   const firstLoad = !snapshotsLoaded || (itemsLoading && items.length === 0)
-  const scraping = scraper.isRunning || scraper.isPaused
+  const scraping = scrape.active
 
+  // The server saved the scrape itself; once one that covered this seller ends,
+  // show the newest prices.
   useEffect(() => {
-    if (!scraper.isComplete || scraper.scrapeRunId === 0) return
-    if (savedRunRef.current === scraper.scrapeRunId) return
-    savedRunRef.current = scraper.scrapeRunId
+    const finished = scrape.finishedId
+    if (finished === 0 || handledRunRef.current === finished) return
+    handledRunRef.current = finished
+    if (!scrape.job?.sellerIds.includes(sellerId)) return
 
-    const scraped = scraper.data
-    if (scraped.length === 0) {
-      toast(`No ${gameName} listings found.`)
-      return
-    }
-
-    saveSnapshot(sellerId, scraped, gameId, gameName)
-      .then(async () => {
-        const list = await fetchSnapshots(sellerId, gameId)
+    fetchSnapshots(sellerId, gameId)
+      .then((list) => {
         setSnapshotState({ key: listKey, list: sortSnapshots(list) })
         const params = new URLSearchParams(searchParams)
         params.delete("snapshot")
         setSearchParams(params, { replace: true })
       })
       .catch((error) => {
-        toast.error("Could not save the scrape", {
+        toast.error("Could not load the new scrape", {
           description: (error as Error).message,
         })
       })
-  }, [
-    gameId,
-    gameName,
-    listKey,
-    scraper.data,
-    scraper.isComplete,
-    scraper.scrapeRunId,
-    searchParams,
-    sellerId,
-    setSearchParams,
-  ])
+  }, [gameId, listKey, scrape.finishedId, scrape.job, searchParams, sellerId, setSearchParams])
 
   const setGame = (id: string) => {
     if (id === OTHER) {
@@ -293,7 +297,7 @@ export function SellerPage() {
       const others = row
         ? Object.entries(row.bySeller)
             .filter(([id, listing]) => id !== sellerId && listing)
-            .map(([id, listing]) => ({ name: names[id] ?? id, price: listing!.price }))
+            .map(([id, listing]) => ({ sellerId: id, name: names[id] ?? id, price: listing!.price }))
             .sort((a, b) => Number.parseFloat(a.price) - Number.parseFloat(b.price))
         : []
       const cheapest =
@@ -351,10 +355,7 @@ export function SellerPage() {
   let status: ReactNode = null
   let line: ReactNode = null
   let chip: HeroChip | null = null
-  if (scraping) {
-    title = scraper.isPaused ? "Paused" : "Scraping…"
-    line = `Page ${Math.min(scraper.currentPage, scraper.totalPages)} of ${scraper.totalPages}`
-  } else if (firstLoad) {
+  if (firstLoad) {
     title = ""
   } else if (!viewing) {
     title = "No prices yet"
@@ -365,7 +366,7 @@ export function SellerPage() {
   } else {
     title = `${formatDiamonds(best.diamonds)} ${currency.quantityPlural}`
     status = formatEuro(best.price)
-    line = `Best value · ${formatPpd(best.pricePerDiamond)} ${currency.perUnitLabel.toLowerCase()}`
+    line = `Best value · ${value.format(best.pricePerDiamond)} ${value.unitLong}`
     chip = viewingOlder
       ? {
           value: formatSnapshotShort(viewing.createdAt, viewing.label),
@@ -497,25 +498,36 @@ export function SellerPage() {
             />
           )}
 
-          <Hero
-            className="mt-10 lg:mt-auto"
-            gameId={gameId}
-            title={title}
-            status={status}
-            line={line}
-            chip={chip}
-            busy={scraping}
-            loading={!scraping && firstLoad}
-          />
+          {scrape.job ? (
+            <ScrapeProgress
+              className="mt-8 lg:mt-auto"
+              job={scrape.job}
+              percent={scrape.percent}
+              onStop={() => void scrape.stop()}
+              onDismiss={scrape.dismiss}
+            />
+          ) : (
+            <Hero
+              className="mt-10 lg:mt-auto"
+              gameId={gameId}
+              title={title}
+              status={status}
+              line={line}
+              chip={chip}
+              loading={firstLoad}
+            />
+          )}
 
           <div className="mt-7">
-            {scraping ? (
-              <Button variant="outline" size="lg" className="w-full" onClick={scraper.stop}>
-                Stop
-              </Button>
-            ) : (
-              <Button size="lg" className="w-full" onClick={() => void scraper.start()}>
-                Scrape now
+            {/* While a scrape runs, its panel above has the Stop button. */}
+            {!scraping && (
+              <Button
+                size="lg"
+                className="w-full"
+                disabled={scrape.starting}
+                onClick={() => void scrape.start([sellerId])}
+              >
+                {scrape.starting ? "Starting…" : "Scrape now"}
               </Button>
             )}
           </div>
@@ -539,6 +551,8 @@ export function SellerPage() {
             title="Prices"
             action={largeToggle ? <span className="hidden lg:inline-flex">{largeToggle}</span> : null}
             scroll
+            paneToggle
+            othersLoading={market?.key !== marketKey}
             className={cn("mt-8 lg:mt-0", itemsLoading && "stale")}
           />
         )

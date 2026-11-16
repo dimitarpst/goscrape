@@ -461,7 +461,10 @@ async function compareSnapshots(thenId, nowId, topChanges = 15) {
     if (!nowSnapshot) return { error: `Snapshot ${nowId} not found` };
 
     const gameId = nowSnapshot.gameId || thenSnapshot.gameId;
-    const rows = buildComparison(thenSnapshot.items, nowSnapshot.items, gameId);
+    // Pictures mean nothing to the model; the listing link stays so it can be shared.
+    const rows = buildComparison(thenSnapshot.items, nowSnapshot.items, gameId).map(
+        ({ imageUrl, ...row }) => row
+    );
     const summary = buildComparisonSummary(rows);
     const cap = Math.min(Math.max(topChanges || 15, 1), 30);
 
