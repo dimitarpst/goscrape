@@ -83,7 +83,8 @@ When the user names a seller, look its ID up with list_sellers and use that sell
 4. If they are already on the right page, still answer fully; navigation is optional when already there.
 5. Be concise but include the math: show each option's total cost, €/unit, which wins, and by how much.
 6. "Best value" means the lowest €/unit. The price shown is what the buyer pays at checkout.
-7. **Link every offer you name** to its Kaleoz listing as a markdown link, e.g. [Elitedias · 257 diamonds](listingUrl), using the listingUrl from the tool data. If a listing has no listingUrl, name it without a link. Never invent or guess a URL.
+7. Offers with oneTimePerAccount work **once per game account** (they use the game's first top-up bonus of that tier): say so whenever you name one, and never suggest buying one twice. One-time offers the user has already used are left out of the tool data.
+8. **Link every offer you name** to its Kaleoz listing as a markdown link, e.g. [Elitedias · 257 diamonds](listingUrl), using the listingUrl from the tool data. If a listing has no listingUrl, name it without a link. Never invent or guess a URL.
 
 ## Purchase / bundle questions
 When the user asks "should I buy 600 RC or 119+71+28" (or similar):
@@ -163,14 +164,15 @@ function buildMarketNavigateAction(purchaseData, pageContext) {
     };
 }
 
-async function handlePurchaseQuestion(userText, pageContext, actions) {
+async function handlePurchaseQuestion(userText, pageContext, actions, email = null) {
     const strategies = parsePurchaseStrategies(userText);
     if (!strategies) return null;
 
     const purchaseData = await runComparePurchaseOptions(
         resolveContextGameId({}, pageContext),
         resolveContextSellerIds({}, pageContext),
-        strategies
+        strategies,
+        email
     );
 
     const message = formatPurchaseAnswer(purchaseData);
@@ -270,7 +272,8 @@ async function handleChat(body, options = {}) {
     const purchaseResult = await handlePurchaseQuestion(
         userText,
         pageContext,
-        actions
+        actions,
+        options.email ?? null
     );
     if (purchaseResult) {
         let activeSessionId = null;
@@ -293,7 +296,7 @@ async function handleChat(body, options = {}) {
         };
     }
 
-    const runTool = createToolRunner(actions, pageContext);
+    const runTool = createToolRunner(actions, pageContext, { email: options.email ?? null });
     const conversation = [
         { role: "system", content: buildSystemPrompt(pageContext) },
         ...messages.map((m) => ({
@@ -410,6 +413,7 @@ function createAskHandler(options = {}) {
         try {
             const result = await handleChat(req.body, {
                 ...options,
+                email: res.locals?.email ?? null,
                 onStatus: (text) => send({ type: "status", text })
             });
             send({ type: "done", ...result });

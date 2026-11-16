@@ -14,7 +14,7 @@ const { calculateCheckoutPrice } = require("./checkoutPricing");
 const db = require("./db");
 const { createAskHandler } = require("./chat");
 const { buildCrossSellerComparison } = require("./comparison");
-const { prepareItemsForCompare, ML_DEFAULT_MAX_DIAMONDS } = require("./filters");
+const { prepareItemsForCompare, tagOneTimeItems, ML_DEFAULT_MAX_DIAMONDS } = require("./filters");
 const { createListingUrlEnricher } = require("./listingUrls");
 const { configureHosting } = require("./hosting");
 const { createScrapeJobRunner } = require("./scrapeJobs");
@@ -609,7 +609,7 @@ app.get("/api/sellers/:sellerId/snapshots/latest", async (req, res) => {
             gameName: snapshot.gameName,
             label: snapshot.label,
             createdAt: snapshot.createdAt,
-            items: snapshot.items
+            items: tagOneTimeItems(snapshot.items, snapshot.gameId)
         });
     } catch (error) {
         res.status(500).json({ error: error.message });
@@ -633,7 +633,7 @@ app.get("/api/snapshots/:snapshotId", async (req, res) => {
             gameName: snapshot.gameName,
             label: snapshot.label,
             createdAt: snapshot.createdAt,
-            items: snapshot.items
+            items: tagOneTimeItems(snapshot.items, snapshot.gameId)
         });
     } catch (error) {
         res.status(500).json({ error: error.message });
@@ -675,10 +675,11 @@ app.get("/api/compare/cross", async (req, res) => {
     const maxDiamonds = Number.parseInt(req.query.maxDiamonds, 10) || ML_DEFAULT_MAX_DIAMONDS;
 
     try {
-        const latestSummaries = await db.listLatestSnapshotsForGame(
-            gameId,
-            sellerIds ?? undefined
-        );
+        const [latestSummaries, usedOffers] = await Promise.all([
+            db.listLatestSnapshotsForGame(gameId, sellerIds ?? undefined),
+            db.listUsedOffers(res.locals.email, gameId)
+        ]);
+        const usedTiers = usedOffers.map((offer) => offer.tier);
 
         if (latestSummaries.length === 0) {
             return res.json({
@@ -686,6 +687,7 @@ app.get("/api/compare/cross", async (req, res) => {
                 gameName: null,
                 sellers: [],
                 rows: [],
+                usedOffers,
                 summary: {
                     totalListings: 0,
                     totalOffers: 0,
@@ -717,7 +719,8 @@ app.get("/api/compare/cross", async (req, res) => {
                 createdAt: snapshot.createdAt,
                 items: prepareItemsForCompare(snapshot.items, gameId, {
                     applyMlFilters,
-                    maxDiamonds
+                    maxDiamonds,
+                    usedTiers
                 })
             });
         }
@@ -743,10 +746,60 @@ app.get("/api/compare/cross", async (req, res) => {
                 itemCount: entry.items.length
             })),
             rows,
-            summary
+            summary,
+            // The first top-up tiers this person has used: their one-time offers are left out above.
+            usedOffers
         });
     } catch (error) {
         console.error("Cross compare error:", error.message);
+        res.status(500).json({ error: error.message });
+    }
+});
+
+// One-time offers ("Limit 1 time / ID", "ONLY ONCE", "1x") work once per game
+// account. Marking a tier used hides its one-time offers from this person
+// everywhere: the market, the seller pages, the chat and the AI connector.
+function parseTier(value) {
+    const tier = Number(value);
+    return Number.isInteger(tier) && tier > 0 && tier <= 100000 ? tier : null;
+}
+
+app.get("/api/used-offers", async (req, res) => {
+    try {
+        res.json(await db.listUsedOffers(res.locals.email, req.query.gameId));
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+app.post("/api/used-offers", async (req, res) => {
+    const tier = parseTier(req.body?.tier);
+    const gameId = String(req.body?.gameId || DEFAULT_GAME_ID);
+    if (!tier) return res.status(400).json({ error: "tier must be a whole number of diamonds, e.g. 500" });
+    if (!res.locals.email) return res.status(401).json({ error: "Sign in to continue." });
+    const text = (value) => (typeof value === "string" && value.trim() ? value.trim().slice(0, 200) : null);
+    try {
+        res.status(201).json(
+            await db.markOfferUsed(res.locals.email, {
+                gameId,
+                tier,
+                itemName: text(req.body?.itemName),
+                sellerName: text(req.body?.sellerName)
+            })
+        );
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+app.delete("/api/used-offers/:gameId/:tier", async (req, res) => {
+    const tier = parseTier(req.params.tier);
+    if (!tier) return res.status(400).json({ error: "tier must be a whole number of diamonds" });
+    if (!res.locals.email) return res.status(401).json({ error: "Sign in to continue." });
+    try {
+        await db.unmarkOfferUsed(res.locals.email, req.params.gameId, tier);
+        res.status(204).end();
+    } catch (error) {
         res.status(500).json({ error: error.message });
     }
 });

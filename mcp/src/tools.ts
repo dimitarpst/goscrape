@@ -9,10 +9,10 @@ import {
   flattenCrossSellerListings,
   sortByPpd,
 } from "../../comparison.js";
-import { ML_DEFAULT_MAX_DIAMONDS, prepareItemsForCompare } from "../../filters.js";
+import { ML_DEFAULT_MAX_DIAMONDS, oneTimeTier, prepareItemsForCompare, tagOneTimeItems, withoutUsedOneTime } from "../../filters.js";
 import { comparePurchaseOptions } from "../../purchaseCalc.js";
 import { GAME_NAMES, initialProgress } from "../../scrapeJobs.js";
-import type { Data, Item, JobSellerProgress, ScrapeJob, Snapshot, SnapshotSummary } from "./data.ts";
+import type { Data, Item, JobSellerProgress, ScrapeJob, Snapshot, SnapshotSummary, UsedOffer } from "./data.ts";
 import { cheapestForTarget, MAX_BUDGET_CENTS, MAX_TARGET, mostForBudget, type Pack, type Plan } from "./plans.ts";
 
 /** A problem with the call itself (unknown id, nothing to compare): goes back to the AI as a tool error to fix. */
@@ -26,6 +26,8 @@ export interface ToolDeps {
   wakeRender: () => void;
   /** The store's name from its Kaleoz page, or null when it can't be read. */
   fetchSellerName: (sellerId: string) => Promise<string | null>;
+  /** Who's signed in: the one-time offers they've marked used are left out of every answer. */
+  email?: string | null;
   now?: () => number;
 }
 
@@ -69,6 +71,11 @@ function link(listingUrl: string | null | undefined, sellerId: string) {
   return listingUrl ? { listingUrl } : { listingUrl: storeUrl(sellerId), linkIsStorePage: true as const };
 }
 
+/** Marks an offer that works once per game account, with the first top-up tier it uses up. */
+function oneTime(tier: number | null | undefined) {
+  return tier ? { oneTimePerAccount: true as const, oneTimeTier: tier } : {};
+}
+
 function itemOffer(item: Item, sellerId: string) {
   return {
     itemName: item.itemName,
@@ -76,8 +83,15 @@ function itemOffer(item: Item, sellerId: string) {
     price: money(item.price),
     listedPrice: money(item.listedPrice),
     pricePerDiamond: perUnit(item.pricePerDiamond),
+    ...oneTime(item.oneTimeTier),
     ...link(item.listingUrl, sellerId),
   };
+}
+
+/** What every cross-seller answer says about the one-time tiers left out. */
+function usedNote(used: UsedOffer[]): string[] {
+  if (used.length === 0) return [];
+  return [`One-time offers on first top-up tiers the user has used (${used.map((u) => u.tier).join(", ")}) are left out. unmark_offer_used shows a tier again.`];
 }
 
 const isWeeklyPass = (item: { itemName: string }) => /weekly\s*(diamond\s*)?pass/i.test(item.itemName);
@@ -94,7 +108,7 @@ export function withoutImages<T>(value: T): T {
 }
 
 // The shapes the shared website code returns (it's plain JavaScript).
-interface CrossListing { price: string; pricePerUnit: string; quantity: string; itemName: string; listingUrl: string | null }
+interface CrossListing { price: string; pricePerUnit: string; quantity: string; itemName: string; listingUrl: string | null; oneTimeTier?: number | null }
 interface CrossRow { matchKey: string; quantity: string; bySeller: Record<string, CrossListing | null>; sellerCount: number; spreadPct: string }
 interface FlatListing extends CrossListing { sellerId: string; sellerName: string; exclusive: boolean }
 interface ChangeRow {
@@ -189,6 +203,10 @@ export function createTools(deps: ToolDeps) {
   const { data } = deps;
   const now = deps.now ?? Date.now;
   const site = (path: string) => `${deps.siteUrl.replace(/\/$/, "")}${path}`;
+  const signedIn = () => {
+    if (!deps.email) throw new ToolError("This connection has no signed-in email, so it can't remember used offers. Reconnect goscrape.");
+    return deps.email;
+  };
   const sellerPage = (sellerId: string, gameId?: string) => site(`/seller/${encodeURIComponent(sellerId)}${gameId ? `?gameId=${gameId}` : ""}`);
   const marketPage = (gameId: string, sellerIds: string[]) => site(`/market?gameId=${gameId}${sellerIds.length ? `&sellers=${sellerIds.join(",")}` : ""}`);
   const sellerView = (s: { sellerId: string; name: string; addedAt: string }) => ({
@@ -199,9 +217,11 @@ export function createTools(deps: ToolDeps) {
     appUrl: sellerPage(s.sellerId),
   });
 
-  /** Each seller's latest snapshot for a game, its items through the website's market filters. */
+  /** Each seller's latest snapshot for a game, its items through the website's market filters, without the one-time
+   *  offers this person has used. */
   async function latestFor(gameId: string, sellerIds: string[] | undefined, filters: { applyMlFilters?: boolean; maxDiamonds?: number } = {}) {
-    const latest = await data.latestSnapshotsForGame(gameId, sellerIds);
+    const [latest, used] = await Promise.all([data.latestSnapshotsForGame(gameId, sellerIds), data.listUsedOffers(deps.email ?? null, gameId)]);
+    const usedTiers = used.map((u) => u.tier);
     const sellerSnapshots = latest.map(({ sellerId, sellerName, snapshot }) => ({
       sellerId,
       sellerName,
@@ -209,10 +229,10 @@ export function createTools(deps: ToolDeps) {
       snapshotLabel: snapshot.label,
       createdAt: snapshot.createdAt,
       gameName: snapshot.gameName,
-      items: prepareItemsForCompare(snapshot.items, gameId, filters) as Item[],
+      items: prepareItemsForCompare(snapshot.items, gameId, { ...filters, usedTiers }) as Item[],
     }));
     const missing = (sellerIds ?? []).filter((id) => !latest.some((entry) => entry.sellerId === id));
-    return { sellerSnapshots, missing };
+    return { sellerSnapshots, missing, used };
   }
 
   type Offer = { sellerId: string; seller: string; item: Item };
@@ -220,14 +240,17 @@ export function createTools(deps: ToolDeps) {
   /** Every buyable pack, per seller, for the budget and target planners. */
   async function packsFor(args: PlanArgs) {
     const gameId = args.gameId ?? "130";
-    const { sellerSnapshots, missing } = await latestFor(gameId, idsOf(args.sellerIds), {
+    const { sellerSnapshots, missing, used } = await latestFor(gameId, idsOf(args.sellerIds), {
       applyMlFilters: args.applyMlFilters ?? true,
       maxDiamonds: args.maxDiamonds ?? ML_DEFAULT_MAX_DIAMONDS,
     });
     let weeklyPassLeftOut = false;
+    let oneTimeOffered = false;
     const sellers = sellerSnapshots.map((entry) => {
       const packs: Pack<Offer>[] = [];
-      for (const item of (dedupeByKey(entry.items, gameId) as Map<string, Item>).values()) {
+      // Repeatable packs: the cheapest listing of each size. One-time packs all stay, each its tier's, at most one per plan.
+      const repeatable = (dedupeByKey(entry.items.filter((item) => !item.oneTimeTier), gameId) as Map<string, Item>).values();
+      for (const item of [...repeatable, ...entry.items.filter((item) => item.oneTimeTier)]) {
         const quantity = whole(item.diamonds);
         const price = Number.parseFloat(item.price);
         if (!quantity || quantity <= 0 || !Number.isFinite(price) || price <= 0) continue;
@@ -235,7 +258,13 @@ export function createTools(deps: ToolDeps) {
           weeklyPassLeftOut = true;
           continue;
         }
-        packs.push({ quantity, cents: Math.round(price * 100), offer: { sellerId: entry.sellerId, seller: entry.sellerName, item } });
+        if (item.oneTimeTier) oneTimeOffered = true;
+        packs.push({
+          quantity,
+          cents: Math.round(price * 100),
+          offer: { sellerId: entry.sellerId, seller: entry.sellerName, item },
+          ...(item.oneTimeTier ? { once: String(item.oneTimeTier) } : {}),
+        });
       }
       return { entry, packs };
     });
@@ -245,6 +274,8 @@ export function createTools(deps: ToolDeps) {
         ? [`Regional-only listings and packs over ${args.maxDiamonds ?? ML_DEFAULT_MAX_DIAMONDS} diamonds are left out, as on the website's market page.`]
         : []),
       ...(weeklyPassLeftOut ? ["The Weekly Diamond Pass is left out: its 220 diamonds arrive over 7 days. Pass includeWeeklyPass: true to count it."] : []),
+      ...(oneTimeOffered ? ["Packs marked oneTimePerAccount work once per game account: a plan takes each at most once, and at most one per first top-up tier (oneTimeTier). If the user has already used that tier, call mark_offer_used and plan again."] : []),
+      ...usedNote(used),
     ];
     return {
       gameId,
@@ -272,6 +303,7 @@ export function createTools(deps: ToolDeps) {
         subtotal: (pack.cents * count) / 100,
         pricePerDiamond: perUnit(pack.offer.item.pricePerDiamond),
         itemName: pack.offer.item.itemName,
+        ...oneTime(pack.offer.item.oneTimeTier),
         ...link(pack.offer.item.listingUrl, pack.offer.sellerId),
       })),
     };
@@ -377,8 +409,10 @@ export function createTools(deps: ToolDeps) {
       } else {
         throw new ToolError("Pass snapshotId, or sellerId (and gameId) for that seller's latest snapshot.");
       }
-      const seller = await data.getSeller(snapshot.sellerId);
+      const [seller, used] = await Promise.all([data.getSeller(snapshot.sellerId), data.listUsedOffers(deps.email ?? null, snapshot.gameId)]);
       const top = clamp(args.topDeals, 1, 30, 15);
+      const items = tagOneTimeItems(withoutUsedOneTime(snapshot.items, snapshot.gameId, used.map((u) => u.tier)), snapshot.gameId) as Item[];
+      const hiddenUsed = snapshot.items.length - items.length;
       return {
         snapshotId: snapshot.id,
         seller: seller?.name ?? null,
@@ -387,7 +421,8 @@ export function createTools(deps: ToolDeps) {
         label: snapshot.label,
         createdAt: snapshot.createdAt,
         itemCount: snapshot.items.length,
-        topDeals: (sortByPpd(snapshot.items) as Item[]).slice(0, top).map((item) => itemOffer(item, snapshot.sellerId)),
+        topDeals: (sortByPpd(items) as Item[]).slice(0, top).map((item) => itemOffer(item, snapshot.sellerId)),
+        ...(hiddenUsed > 0 ? { hiddenUsedOneTime: hiddenUsed, notes: usedNote(used) } : {}),
         appUrl: site(`/seller/${encodeURIComponent(snapshot.sellerId)}?gameId=${snapshot.gameId}&snapshot=${snapshot.id}`),
       };
     },
@@ -454,7 +489,7 @@ export function createTools(deps: ToolDeps) {
       const gameId = args.gameId ?? "130";
       const applyMlFilters = args.applyMlFilters ?? true;
       const maxDiamonds = args.maxDiamonds ?? ML_DEFAULT_MAX_DIAMONDS;
-      const { sellerSnapshots, missing } = await latestFor(gameId, idsOf(args.sellerIds), { applyMlFilters, maxDiamonds });
+      const { sellerSnapshots, missing, used } = await latestFor(gameId, idsOf(args.sellerIds), { applyMlFilters, maxDiamonds });
       if (sellerSnapshots.length === 0) {
         return { ...gameInfo(gameId), message: "No snapshots for this game yet. Start one with scrape.", missing };
       }
@@ -467,6 +502,7 @@ export function createTools(deps: ToolDeps) {
         quantity: whole(listing.quantity),
         price: money(listing.price),
         pricePerDiamond: perUnit(listing.pricePerUnit),
+        ...oneTime(listing.oneTimeTier),
         ...link(listing.listingUrl, sellerId),
       });
       const byPpd = (a: { pricePerDiamond: number | null }, b: { pricePerDiamond: number | null }) => (a.pricePerDiamond ?? Infinity) - (b.pricePerDiamond ?? Infinity);
@@ -502,6 +538,7 @@ export function createTools(deps: ToolDeps) {
         sellers: sellerSnapshots.map((s) => ({ seller: s.sellerName, sellerId: s.sellerId, snapshotId: s.snapshotId, label: s.snapshotLabel, createdAt: s.createdAt, offers: s.items.length })),
         missing,
         filters: { applyMlFilters, maxDiamonds: gameId === "130" ? maxDiamonds : null },
+        ...(used.length ? { notes: usedNote(used) } : {}),
         appUrl: marketPage(gameId, sellerSnapshots.map((s) => s.sellerId)),
       };
     },
@@ -509,7 +546,7 @@ export function createTools(deps: ToolDeps) {
     async compare_purchase_options(args: { gameId?: GameId; sellerIds?: SellerArg[]; strategies: Strategy[] }) {
       if (!args.strategies?.length) throw new ToolError("At least one strategy with pack sizes is required.");
       const gameId = args.gameId ?? "130";
-      const { sellerSnapshots, missing } = await latestFor(gameId, idsOf(args.sellerIds));
+      const { sellerSnapshots, missing, used } = await latestFor(gameId, idsOf(args.sellerIds));
       if (sellerSnapshots.length === 0) throw new ToolError("No snapshots found for the selected sellers and game. Start one with scrape.");
       const result = comparePurchaseOptions(sellerSnapshots, gameId, args.strategies) as PurchaseResult;
       const packs = new Map(sellerSnapshots.map((s) => [s.sellerId, dedupeByKey(s.items, gameId) as Map<string, Item>]));
@@ -527,6 +564,7 @@ export function createTools(deps: ToolDeps) {
         })),
         snapshots: sellerSnapshots.map((s) => ({ seller: s.sellerName, sellerId: s.sellerId, snapshotId: s.snapshotId, label: s.snapshotLabel })),
         missing,
+        ...(used.length ? { notes: usedNote(used) } : {}),
         appUrl: marketPage(gameId, sellerSnapshots.map((s) => s.sellerId)),
       };
     },
@@ -704,6 +742,41 @@ export function createTools(deps: ToolDeps) {
         deletedSnapshots: snapshots.length,
         message: `Removed ${seller.name}. Its ${snapshots.length} saved snapshot(s) were deleted with it.`,
       };
+    },
+
+    async list_used_offers(args: { gameId?: GameId }) {
+      const email = signedIn();
+      const used = await data.listUsedOffers(email, args.gameId);
+      return {
+        count: used.length,
+        used: used.map((u) => ({ ...gameInfo(u.gameId), tier: u.tier, markedFrom: u.itemName, seller: u.sellerName, markedAt: u.markedAt })),
+        message: used.length
+          ? "One-time offers on these first top-up tiers are hidden from every answer. unmark_offer_used shows a tier again (e.g. after the game resets its first top-up bonus)."
+          : "No one-time offers are marked used: every one is shown.",
+      };
+    },
+
+    async mark_offer_used(args: { tier?: number; listingName?: string; quantity?: number; seller?: string; gameId?: GameId }) {
+      const email = signedIn();
+      const gameId = args.gameId ?? "130";
+      let tier = args.tier;
+      if (tier === undefined && args.listingName) {
+        tier = oneTimeTier({ itemName: args.listingName, diamonds: String(args.quantity ?? "") }, gameId) ?? undefined;
+        if (tier === undefined) throw new ToolError(`"${args.listingName}" doesn't read as a one-time offer. Pass its oneTimeTier as tier.`);
+      }
+      if (!tier || !Number.isInteger(tier) || tier <= 0) throw new ToolError("Pass tier: the offer's oneTimeTier, e.g. 500 for \"500 + 500 (Limit 1 time / ID)\".");
+      const saved = await data.markOfferUsed(email, { gameId, tier, itemName: args.listingName ?? null, sellerName: args.seller ?? null });
+      return {
+        marked: { ...gameInfo(saved.gameId), tier: saved.tier },
+        message: `Hidden from now on: every one-time offer on the ${saved.tier} first top-up tier, from every seller, on the website and here. Regular offers of the same size stay.`,
+      };
+    },
+
+    async unmark_offer_used(args: { tier: number; gameId?: GameId }) {
+      const email = signedIn();
+      const gameId = args.gameId ?? "130";
+      await data.unmarkOfferUsed(email, gameId, args.tier);
+      return { unmarked: { ...gameInfo(gameId), tier: args.tier }, message: `One-time offers on the ${args.tier} tier show again.` };
     },
 
     async delete_snapshot(args: { snapshotId: number }) {

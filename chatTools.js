@@ -6,7 +6,13 @@ const {
     flattenCrossSellerListings,
     summarizeItems
 } = require("./comparison");
-const { prepareItemsForCompare } = require("./filters");
+const { prepareItemsForCompare, tagOneTimeItems, withoutUsedOneTime } = require("./filters");
+
+/** A snapshot's items for this person: their used one-time offers out, the rest tagged (oneTimeTier). */
+async function itemsFor(email, snapshot) {
+    const usedTiers = await db.listUsedTiers(email, snapshot.gameId);
+    return tagOneTimeItems(withoutUsedOneTime(snapshot.items, snapshot.gameId, usedTiers), snapshot.gameId);
+}
 const { comparePurchaseOptions } = require("./purchaseCalc");
 
 const TOOL_DEFINITIONS = [
@@ -259,7 +265,7 @@ async function getAppOverview() {
     };
 }
 
-async function findBestDeals(sellerId, gameId, limit = 10) {
+async function findBestDeals(sellerId, gameId, limit = 10, email = null) {
     const snapshots = await db.listSnapshots(sellerId, gameId);
     if (snapshots.length === 0) {
         return { message: "No snapshots found for this seller and game.", deals: [] };
@@ -277,15 +283,15 @@ async function findBestDeals(sellerId, gameId, limit = 10) {
         snapshotLabel: snapshot.label,
         gameId: snapshot.gameId,
         gameName: snapshot.gameName,
-        deals: summarizeItems(snapshot.items, cap)
+        deals: summarizeItems(await itemsFor(email, snapshot), cap)
     };
 }
 
-async function compareSellersCross(gameId = "130", sellerIds, topMatches = 10) {
-    const latestSummaries = await db.listLatestSnapshotsForGame(
-        gameId,
-        sellerIds?.length ? sellerIds : undefined
-    );
+async function compareSellersCross(gameId = "130", sellerIds, topMatches = 10, email = null) {
+    const [latestSummaries, usedTiers] = await Promise.all([
+        db.listLatestSnapshotsForGame(gameId, sellerIds?.length ? sellerIds : undefined),
+        db.listUsedTiers(email, gameId)
+    ]);
 
     if (latestSummaries.length < 2) {
         return {
@@ -309,7 +315,7 @@ async function compareSellersCross(gameId = "130", sellerIds, topMatches = 10) {
             snapshotId: snapshot.id,
             snapshotLabel: snapshot.label,
             createdAt: snapshot.createdAt,
-            items: prepareItemsForCompare(snapshot.items, gameId)
+            items: prepareItemsForCompare(snapshot.items, gameId, { usedTiers })
         });
     }
 
@@ -396,11 +402,11 @@ async function compareSellersCross(gameId = "130", sellerIds, topMatches = 10) {
     };
 }
 
-async function loadSellerSnapshotsForGame(gameId, sellerIds) {
-    const latestSummaries = await db.listLatestSnapshotsForGame(
-        gameId,
-        sellerIds?.length ? sellerIds : undefined
-    );
+async function loadSellerSnapshotsForGame(gameId, sellerIds, email = null) {
+    const [latestSummaries, usedTiers] = await Promise.all([
+        db.listLatestSnapshotsForGame(gameId, sellerIds?.length ? sellerIds : undefined),
+        db.listUsedTiers(email, gameId)
+    ]);
 
     const sellerSnapshots = [];
 
@@ -414,19 +420,19 @@ async function loadSellerSnapshotsForGame(gameId, sellerIds) {
             snapshotId: snapshot.id,
             snapshotLabel: snapshot.label,
             createdAt: snapshot.createdAt,
-            items: prepareItemsForCompare(snapshot.items, gameId)
+            items: prepareItemsForCompare(snapshot.items, gameId, { usedTiers })
         });
     }
 
     return sellerSnapshots;
 }
 
-async function runComparePurchaseOptions(gameId, sellerIds, strategies) {
+async function runComparePurchaseOptions(gameId, sellerIds, strategies, email = null) {
     if (!strategies?.length) {
         return { error: "At least one strategy with pack sizes is required." };
     }
 
-    const sellerSnapshots = await loadSellerSnapshotsForGame(gameId, sellerIds);
+    const sellerSnapshots = await loadSellerSnapshotsForGame(gameId, sellerIds, email);
 
     if (sellerSnapshots.length === 0) {
         return {
@@ -498,7 +504,8 @@ function resolveContextGameId(args, ctx) {
     return args.gameId ?? ctx.gameId ?? "130";
 }
 
-function createToolRunner(actionCollector, pageContext = {}) {
+/** `email` is the signed-in person's: one-time offers they've used are left out of every answer. */
+function createToolRunner(actionCollector, pageContext = {}, { email = null } = {}) {
     return async function runTool(name, args) {
         const ctx = pageContext ?? {};
 
@@ -524,7 +531,7 @@ function createToolRunner(actionCollector, pageContext = {}) {
                     label: snapshot.label,
                     createdAt: snapshot.createdAt,
                     itemCount: snapshot.items.length,
-                    topDeals: summarizeItems(snapshot.items, top),
+                    topDeals: summarizeItems(await itemsFor(email, snapshot), top),
                     sellerPath: `/seller/${snapshot.sellerId}?gameId=${snapshot.gameId}&snapshot=${snapshot.id}`,
                     comparePath: `/seller/${snapshot.sellerId}/compare?gameId=${snapshot.gameId}`
                 };
@@ -538,20 +545,22 @@ function createToolRunner(actionCollector, pageContext = {}) {
                 );
 
             case "find_best_deals":
-                return findBestDeals(args.sellerId, args.gameId, args.limit);
+                return findBestDeals(args.sellerId, args.gameId, args.limit, email);
 
             case "compare_sellers_cross":
                 return compareSellersCross(
                     resolveContextGameId(args, ctx),
                     resolveContextSellerIds(args, ctx),
-                    args.topMatches
+                    args.topMatches,
+                    email
                 );
 
             case "compare_purchase_options":
                 return runComparePurchaseOptions(
                     resolveContextGameId(args, ctx),
                     resolveContextSellerIds(args, ctx),
-                    args.strategies
+                    args.strategies,
+                    email
                 );
 
             case "navigate_user": {

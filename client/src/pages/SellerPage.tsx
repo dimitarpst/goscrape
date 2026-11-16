@@ -6,6 +6,8 @@ import { Hero, type HeroChip } from "@/components/Hero"
 import { OptionDialog } from "@/components/OptionDialog"
 import { Pills, type PillOption } from "@/components/Pills"
 import { PriceList, type PriceRowData } from "@/components/PriceList"
+import { MarkUsedDialog, UsedOffersDialog, type OneTimeOffer } from "@/components/OneTime"
+import { useUsedOffers } from "@/hooks/useUsedOffers"
 import { Row } from "@/components/Row"
 import { Screen } from "@/components/Screen"
 import { ScreenTopBar } from "@/components/ScreenTopBar"
@@ -162,8 +164,13 @@ export function SellerPage() {
     }
   }, [listKey, viewingId])
 
+  // One-time offers this person has used stay hidden, here and in the market below.
+  const used = useUsedOffers(gameId)
+  const [marking, setMarking] = useState<OneTimeOffer | null>(null)
+  const [usedOpen, setUsedOpen] = useState(false)
+
   // The market for this game, to show what the same pack costs elsewhere.
-  const marketKey = `${gameId}:${showLarge ? ML_EXPANDED_MAX_DIAMONDS : ML_DEFAULT_MAX_DIAMONDS}:${snapshots[0]?.id ?? 0}`
+  const marketKey = `${gameId}:${showLarge ? ML_EXPANDED_MAX_DIAMONDS : ML_DEFAULT_MAX_DIAMONDS}:${snapshots[0]?.id ?? 0}:${used.version}`
   useEffect(() => {
     let ignore = false
     fetchCrossCompare({
@@ -271,10 +278,10 @@ export function SellerPage() {
       : []),
   ]
 
-  const globalItems = useMemo(
-    () => (isMl ? filterGlobalItems(items) : items),
-    [isMl, items],
-  )
+  const globalItems = useMemo(() => {
+    const unused = items.filter((item) => !item.oneTimeTier || !used.usedTiers.has(item.oneTimeTier))
+    return isMl ? filterGlobalItems(unused) : unused
+  }, [isMl, items, used.usedTiers])
   const displayed = useMemo(
     () =>
       sortItemsByQuantity(
@@ -314,9 +321,12 @@ export function SellerPage() {
         price: item.price,
         url: item.listingUrl,
         best: compare ? cheapest : item === best,
+        oneTime: item.oneTimeTier
+          ? { tier: item.oneTimeTier, itemName: item.itemName, sellerName: seller?.name ?? null }
+          : undefined,
       }
     })
-  }, [best, displayed, marketData, sellerId])
+  }, [best, displayed, marketData, seller?.name, sellerId])
 
   const viewing = snapshots.find((entry) => entry.id === viewingId) ?? null
   const viewingOlder = viewing !== null && snapshots[0]?.id !== viewing.id
@@ -393,6 +403,12 @@ export function SellerPage() {
   const largeToggle = (hiddenLarge > 0 || (isMl && showLarge)) && (
     <Button variant="quiet" size="sm" onClick={() => setLargeFor(showLarge ? null : listKey)}>
       {showLarge ? "Smaller packs only" : `Show ${hiddenLarge} larger packs`}
+    </Button>
+  )
+
+  const usedButton = used.offers.length > 0 && (
+    <Button variant="quiet" size="sm" onClick={() => setUsedOpen(true)}>
+      Used offers · {used.offers.length}
     </Button>
   )
 
@@ -549,7 +565,15 @@ export function SellerPage() {
             rows={rows}
             gameId={gameId}
             title="Prices"
-            action={largeToggle ? <span className="hidden lg:inline-flex">{largeToggle}</span> : null}
+            action={
+              largeToggle || usedButton ? (
+                <span className="hidden lg:inline-flex">
+                  {usedButton}
+                  {largeToggle}
+                </span>
+              ) : null
+            }
+            onOneTime={setMarking}
             scroll
             paneToggle
             othersLoading={market?.key !== marketKey}
@@ -558,7 +582,12 @@ export function SellerPage() {
         )
       )}
 
-      {largeToggle && <div className="mt-2 flex justify-center lg:hidden">{largeToggle}</div>}
+      {(largeToggle || usedButton) && (
+        <div className="mt-2 flex justify-center gap-1 lg:hidden">
+          {largeToggle}
+          {usedButton}
+        </div>
+      )}
 
       {historyCard}
 
@@ -601,6 +630,18 @@ export function SellerPage() {
         }
         onDelete={removeScrape}
         busy={busy}
+      />
+
+      <MarkUsedDialog
+        offer={marking}
+        onOpenChange={(open) => !open && setMarking(null)}
+        onConfirm={(offer) => used.markUsed(offer)}
+      />
+      <UsedOffersDialog
+        open={usedOpen}
+        onOpenChange={setUsedOpen}
+        offers={used.offers}
+        onShowAgain={used.showAgain}
       />
     </Screen>
   )

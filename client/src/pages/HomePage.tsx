@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom"
 import { Avatar } from "@/components/Avatar"
 import { Group } from "@/components/Group"
 import { Hero, type HeroChip } from "@/components/Hero"
+import { MarkUsedDialog, UsedOffersDialog, type OneTimeOffer } from "@/components/OneTime"
 import { Pills } from "@/components/Pills"
 import { PriceList, type PriceRowData } from "@/components/PriceList"
 import { PriceMatrix, type MatrixRow } from "@/components/PriceMatrix"
@@ -18,6 +19,7 @@ import { useScrapeJob } from "@/hooks/useScrapeJob"
 import { ScrapeProgress } from "@/components/ScrapeProgress"
 import { SellerPickDialog } from "@/components/SellerPickDialog"
 import { useSellers } from "@/hooks/useSellers"
+import { useUsedOffers } from "@/hooks/useUsedOffers"
 import { fetchCrossCompare } from "@/lib/api"
 import { formatRelative, snapshotSortTime } from "@/lib/datetime"
 import { formatDiamonds, formatEuro, parsePpd, parseQuantity } from "@/lib/format"
@@ -119,9 +121,14 @@ export function HomePage() {
   const scraping = scrape.active
   const [picking, setPicking] = useState(false)
 
+  // One-time offers this person has used are left out by the server; marking one reloads the market.
+  const used = useUsedOffers(gameId)
+  const [marking, setMarking] = useState<OneTimeOffer | null>(null)
+  const [usedOpen, setUsedOpen] = useState(false)
+
   // Changes once per finished scrape, so the market reloads afterwards.
   const refreshKey = scrape.finishedId
-  const key = `${gameId}:${maxDiamonds}:${refreshKey}`
+  const key = `${gameId}:${maxDiamonds}:${refreshKey}:${used.version}`
 
   useEffect(() => {
     if (asking) return
@@ -210,6 +217,9 @@ export function HomePage() {
             price: listing.price,
             url: listing.listingUrl,
             best: bestKey === `${sellerId}:${row.matchKey}`,
+            oneTime: listing.oneTimeTier
+              ? { tier: listing.oneTimeTier, itemName: listing.itemName, sellerName: names[sellerId] ?? sellerId }
+              : undefined,
           },
         ]
       })
@@ -231,7 +241,14 @@ export function HomePage() {
             return [
               seller.sellerId,
               listing
-                ? { price: listing.price, pricePerUnit: listing.pricePerUnit, url: listing.listingUrl }
+                ? {
+                    price: listing.price,
+                    pricePerUnit: listing.pricePerUnit,
+                    url: listing.listingUrl,
+                    oneTime: listing.oneTimeTier
+                      ? { tier: listing.oneTimeTier, itemName: listing.itemName, sellerName: seller.sellerName }
+                      : undefined,
+                  }
                 : null,
             ]
           }),
@@ -307,6 +324,12 @@ export function HomePage() {
   const largeToggle = isMl && rows.length > 0 && (
     <Button variant="quiet" size="sm" onClick={() => setLargeFor(showLarge ? null : gameId)}>
       {showLarge ? "Smaller packs only" : "Show larger packs"}
+    </Button>
+  )
+
+  const usedButton = used.offers.length > 0 && (
+    <Button variant="quiet" size="sm" onClick={() => setUsedOpen(true)}>
+      Used offers · {used.offers.length}
     </Button>
   )
 
@@ -449,6 +472,7 @@ export function HomePage() {
             rows={rows}
             gameId={gameId}
             title="Cheapest by pack"
+            onOneTime={setMarking}
             className={cn("lg:hidden", tiles.length > 0 ? "mt-4" : "mt-8", loading && "stale")}
           />
           <PriceMatrix
@@ -459,7 +483,15 @@ export function HomePage() {
             }))}
             gameId={gameId}
             title={data && data.sellers.length > 1 ? "Price by seller" : "Prices"}
-            action={largeToggle || null}
+            action={
+              largeToggle || usedButton ? (
+                <>
+                  {usedButton}
+                  {largeToggle}
+                </>
+              ) : null
+            }
+            onOneTime={setMarking}
             scroll
             paneToggle
             // Never squeezed to a sliver when the Sellers card is open: past
@@ -469,7 +501,24 @@ export function HomePage() {
         </>
       )}
 
-      {largeToggle && <div className="mt-2 flex justify-center lg:hidden">{largeToggle}</div>}
+      {(largeToggle || usedButton) && (
+        <div className="mt-2 flex justify-center gap-1 lg:hidden">
+          {largeToggle}
+          {usedButton}
+        </div>
+      )}
+
+      <MarkUsedDialog
+        offer={marking}
+        onOpenChange={(open) => !open && setMarking(null)}
+        onConfirm={(offer) => used.markUsed(offer)}
+      />
+      <UsedOffersDialog
+        open={usedOpen}
+        onOpenChange={setUsedOpen}
+        offers={used.offers}
+        onShowAgain={used.showAgain}
+      />
 
       <FooterLinks className="flex justify-center gap-2 py-8 lg:hidden" />
     </Screen>

@@ -2,6 +2,7 @@ import { Fragment, useMemo, useState, type ReactNode } from "react"
 import { ArrowDown, ArrowUp, ArrowUpRight } from "lucide-react"
 import { Avatar } from "@/components/Avatar"
 import { Group } from "@/components/Group"
+import { OneTimeBadge, type OneTimeOffer } from "@/components/OneTime"
 import { PaneToggle } from "@/components/Screen"
 import { SortHeader } from "@/components/SortHeader"
 import { Thumb } from "@/components/Thumb"
@@ -21,6 +22,8 @@ export interface MatrixCell {
   price: string
   pricePerUnit: string
   url: string | null
+  /** Works once per game account: gets a 1× tag. */
+  oneTime?: OneTimeOffer
 }
 
 export interface MatrixRow {
@@ -50,6 +53,7 @@ export function PriceMatrix({
   action,
   scroll,
   paneToggle,
+  onOneTime,
   className,
 }: {
   rows: MatrixRow[]
@@ -60,6 +64,8 @@ export function PriceMatrix({
   scroll?: boolean
   /** Put the side pane's handle in this card's title row. */
   paneToggle?: boolean
+  /** A 1× tag was tapped: ask whether that one-time offer is used. */
+  onOneTime?: (offer: OneTimeOffer) => void
   className?: string
 }) {
   const value = useValueFormat(gameId)
@@ -222,7 +228,7 @@ export function PriceMatrix({
                   </>
                 )
                 return (
-                  <div key={seller.sellerId} className="flex min-w-0 items-center px-1.5 py-2.5">
+                  <div key={seller.sellerId} className="flex min-w-0 items-center gap-1 px-1.5 py-2.5">
                     {cell.url ? (
                       <a
                         href={cell.url}
@@ -235,6 +241,9 @@ export function PriceMatrix({
                       </a>
                     ) : (
                       <span className={classes}>{content}</span>
+                    )}
+                    {cell.oneTime && onOneTime && (
+                      <OneTimeBadge onClick={() => onOneTime(cell.oneTime!)} />
                     )}
                   </div>
                 )

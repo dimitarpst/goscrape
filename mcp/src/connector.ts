@@ -344,6 +344,7 @@ async function mcp(req: Request, env: Env, ctx: McpContext): Promise<Response> {
     siteUrl: env.RENDER_URL,
     wakeRender: () => ctx.waitUntil(wakeRender(env)),
     fetchSellerName,
+    email: ctx.props?.email ?? null,
   });
   const scopes = ctx.auth?.scope ?? [];
   return createMcpHandler(() => buildServer(tools, scopes)).fetch(req);

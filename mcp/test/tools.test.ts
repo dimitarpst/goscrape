@@ -320,3 +320,60 @@ test("remove_seller and delete_snapshot", async () => {
   assert.ok(!fake.tables.snapshots.some((s) => s.id === 3));
   await assert.rejects(tools.delete_snapshot({ snapshotId: 3 }), /not found/);
 });
+
+test("one-time offers: tagged, planned at most once per tier, hidden for whoever marks them used", async () => {
+  const tables = seed();
+  const oneTime = (itemName: string, diamonds: number, price: string) => ({
+    itemName,
+    imageUrl: "https://img.example/x.png",
+    listingUrl: `https://www.kaleoz.com/item/${encodeURIComponent(itemName)}`,
+    price,
+    diamonds: String(diamonds),
+    pricePerDiamond: (Number(price) / diamonds).toFixed(6),
+    page: 1,
+  });
+  tables.snapshots.find((s) => s.id === 4)!.items_json.push(oneTime("500 + 500 Diamonds (Limit 1 time / ID)", 1000, "8.67"));
+  tables.snapshots.find((s) => s.id === 2)!.items_json.push(
+    oneTime("565 Diamonds (GL)(ONLY ONCE)", 565, "8.42"),
+    oneTime("165 Diamonds (GL)(ONLY ONCE)", 165, "2.56"),
+  );
+  const fake = fakeSupabase(tables);
+  const make = (email: string | null) =>
+    createTools({ data: createData(fake.client), siteUrl: "https://scrape.govrse.app", wakeRender: () => {}, fetchSellerName: async () => null, email, now: () => NOW });
+  const tools = make("me@example.com");
+
+  const before = await tools.best_value({}) as Loose;
+  const double = before.topDeals.find((d: Loose) => d.itemName === "500 + 500 Diamonds (Limit 1 time / ID)");
+  assert.equal(double.oneTimePerAccount, true);
+  assert.equal(double.oneTimeTier, 500);
+  assert.ok(before.topDeals.some((d: Loose) => d.oneTimeTier === 150));
+
+  // €100 would buy the double pack many times over; it's taken once, and its tier's other pack not at all.
+  const budget = await tools.best_for_budget({ budget: 100 });
+  const tier500 = budget.best!.packs.filter((p) => (p as Loose).oneTimeTier === 500);
+  assert.deepEqual(tier500.map((p) => [p.quantity, p.count]), [[1000, 1]]);
+  assert.match(budget.notes.join(" "), /once per game account/);
+
+  const marked = await tools.mark_offer_used({ tier: 500, seller: "InblackmTH", listingName: "500 + 500 Diamonds (Limit 1 time / ID)" });
+  assert.equal(marked.marked.tier, 500);
+  const after = await tools.best_value({}) as Loose;
+  assert.ok(!JSON.stringify(after).includes('"oneTimeTier": 500') && !after.topDeals.some((d: Loose) => d.oneTimeTier === 500));
+  assert.ok(after.topDeals.some((d: Loose) => d.oneTimeTier === 150), "other tiers stay");
+  assert.match(after.notes.join(" "), /\(500\) are left out/);
+  const planned = await tools.best_for_budget({ budget: 100 });
+  assert.ok(!planned.best!.packs.some((p) => (p as Loose).oneTimeTier === 500));
+  const snapshot = await tools.get_snapshot({ sellerId: INBLACK }) as Loose;
+  assert.equal(snapshot.hiddenUsedOneTime, 1);
+  assert.deepEqual((await tools.list_used_offers({})).used.map((u) => u.tier), [500]);
+
+  // By the listing's name: "165 ... (ONLY ONCE)" is Mobile Legends' 150 + 15 first top-up.
+  assert.equal((await tools.mark_offer_used({ listingName: "165 Diamonds (GL)(ONLY ONCE)", quantity: 165 })).marked.tier, 150);
+  await assert.rejects(tools.mark_offer_used({ listingName: "Mobile Legends 514 Diamonds (GL)" }), /doesn't read as a one-time offer/);
+
+  // Someone else still sees everything; without a signed-in email nothing can be marked.
+  assert.ok((await make("friend@example.com").best_value({}) as Loose).topDeals.some((d: Loose) => d.oneTimeTier === 500));
+  await assert.rejects(make(null).mark_offer_used({ tier: 250 }), /no signed-in email/);
+
+  await tools.unmark_offer_used({ tier: 500 });
+  assert.ok((await tools.best_value({}) as Loose).topDeals.some((d: Loose) => d.oneTimeTier === 500));
+});

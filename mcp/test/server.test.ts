@@ -29,14 +29,14 @@ function endpoint(scopes: readonly string[]) {
   };
 }
 
-const READ_TOOLS = ["best_for_budget", "best_for_target", "best_value", "compare_purchase_options", "compare_snapshots", "get_overview", "get_snapshot", "list_sellers", "list_snapshots", "price_history", "scrape_status"];
+const READ_TOOLS = ["best_for_budget", "best_for_target", "best_value", "compare_purchase_options", "compare_snapshots", "get_overview", "get_snapshot", "list_sellers", "list_snapshots", "list_used_offers", "price_history", "scrape_status"];
 
 test("a read-only token sees only the read tools; scrape and manage come with their scopes", async () => {
   const names = async (scopes: readonly string[]) => ((await endpoint(scopes)("tools/list")).result.tools as { name: string }[]).map((t) => t.name).sort();
   assert.deepEqual(await names([SCOPES.read]), READ_TOOLS);
   assert.deepEqual(await names([SCOPES.read, SCOPES.scrape]), [...READ_TOOLS, "scrape", "stop_scrape"].sort());
-  assert.deepEqual(await names([SCOPES.read, SCOPES.manage]), [...READ_TOOLS, "add_seller", "delete_snapshot", "remove_seller"].sort());
-  assert.equal((await names(ALL_SCOPES)).length, 16);
+  assert.deepEqual(await names([SCOPES.read, SCOPES.manage]), [...READ_TOOLS, "add_seller", "delete_snapshot", "mark_offer_used", "remove_seller", "unmark_offer_used"].sort());
+  assert.equal((await names(ALL_SCOPES)).length, 19);
 });
 
 test("annotations: reads are read-only, deletes are destructive", async () => {

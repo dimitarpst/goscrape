@@ -14,6 +14,7 @@ Every offer has a listingUrl: link each offer you mention as markdown, e.g. [Eli
 Answers come from saved scrapes (snapshots): say how old they are (label, createdAt). For fresh prices call scrape. It runs in the background on the website's server, about 2 minutes including ~35 s for that server to wake, and returns a jobId at once: tell the user it started, then call scrape_status when they ask or after a minute or two. Only one scrape runs at a time; asking during one joins it.
 The Weekly Diamond Pass is counted as 220 diamonds, but they arrive over 7 days (80 at once, then 20 a day), which is why its € per diamond looks best: say so when it tops a list. best_for_budget and best_for_target leave it out unless includeWeeklyPass is true.
 Cross-seller tools (best_value, compare_purchase_options, best_for_budget, best_for_target) use each seller's latest snapshot and, for Mobile Legends, skip regional-only listings and packs over 2000 diamonds, like the website's market page.
+Offers with oneTimePerAccount ("Limit 1 time / ID", "ONLY ONCE", "1x", "FIRST TOP UP") work once per game account: they use up the game's first top-up bonus of their tier (oneTimeTier: 50, 150, 250 or 500 in Mobile Legends), whichever seller sells them. Say so whenever you name one, and never plan one twice. Tiers the user has used are left out of every tool; when they say they've already bought or used one, call mark_offer_used with its oneTimeTier (they can undo it with unmark_offer_used).
 remove_seller also deletes every snapshot of that seller, and delete_snapshot can't be undone: confirm with the user before either.`;
 
 const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
@@ -151,6 +152,13 @@ export function buildServer(tools: Tools, scopes: readonly string[]): McpServer 
     annotations: READ,
   }, (args) => run(() => tools.price_history(args)));
 
+  mcp.registerTool("list_used_offers", {
+    title: "Used one-time offers",
+    description: "The first top-up tiers the user has marked used. One-time offers on them are hidden from every tool and from the website.",
+    inputSchema: z.object({ gameId: GAME.optional() }),
+    annotations: READ,
+  }, (args) => run(() => tools.list_used_offers(args)));
+
   mcp.registerTool("scrape_status", {
     title: "Scrape progress",
     description: "A scrape's progress: per seller, waiting / page x of y / done with n listings / failed, and overall pages. Without jobId: the running scrape, else the last one. A queued scrape also nudges the website server awake.",
@@ -198,6 +206,26 @@ export function buildServer(tools: Tools, scopes: readonly string[]): McpServer 
       inputSchema: z.object({ sellerId: SELLER_ID }),
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     }, (args) => run(() => tools.remove_seller(args)));
+
+    mcp.registerTool("mark_offer_used", {
+      title: "Mark a one-time offer used",
+      description: "The user has already bought or used a one-time offer (oneTimePerAccount): hides every one-time offer on its first top-up tier, from every seller, here and on the website. Pass its oneTimeTier as tier, or its itemName as listingName.",
+      inputSchema: z.object({
+        tier: z.number().int().positive().max(100_000).optional().describe("The offer's oneTimeTier, e.g. 500 for \"500 + 500 Diamonds (Limit 1 time / ID)\""),
+        listingName: z.string().max(200).optional().describe("The offer's itemName, when tier isn't known"),
+        quantity: z.number().int().positive().optional().describe("The offer's quantity, with listingName"),
+        seller: z.string().max(80).optional().describe("Who sold it, to remember where it was marked"),
+        gameId: GAME.optional(),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    }, (args) => run(() => tools.mark_offer_used(args)));
+
+    mcp.registerTool("unmark_offer_used", {
+      title: "Show a one-time tier again",
+      description: "Undoes mark_offer_used for one tier, e.g. after the game resets its first top-up bonus.",
+      inputSchema: z.object({ tier: z.number().int().positive().max(100_000), gameId: GAME.optional() }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    }, (args) => run(() => tools.unmark_offer_used(args)));
 
     mcp.registerTool("delete_snapshot", {
       title: "Delete a snapshot",

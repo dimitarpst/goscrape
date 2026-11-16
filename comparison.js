@@ -186,7 +186,9 @@ function buildCrossSellerComparison(sellerSnapshots, gameId) {
                 listingUrl: item.listingUrl ?? null,
                 snapshotId: entry.snapshotId,
                 snapshotLabel: entry.snapshotLabel,
-                page: item.page ?? 0
+                page: item.page ?? 0,
+                // Set by filters.prepareItemsForCompare on offers that work once per account.
+                oneTimeTier: item.oneTimeTier ?? null
             };
             itemNames[entry.sellerId] = item.itemName;
 
@@ -301,7 +303,8 @@ function flattenCrossSellerListings(rows, sellerSnapshots = []) {
                 itemName: listing.itemName,
                 listingUrl: listing.listingUrl ?? null,
                 imageUrl: listing.imageUrl ?? row.imageUrl ?? null,
-                snapshotId: listing.snapshotId
+                snapshotId: listing.snapshotId,
+                oneTimeTier: listing.oneTimeTier ?? null
             });
         }
     }
@@ -323,7 +326,8 @@ function summarizeItems(items, limit = 12) {
             quantity: item.diamonds,
             price: item.price,
             pricePerUnit: item.pricePerDiamond,
-            listingUrl: item.listingUrl ?? null
+            listingUrl: item.listingUrl ?? null,
+            ...(item.oneTimeTier ? { oneTimePerAccount: true, oneTimeTier: item.oneTimeTier } : {})
         }));
 }
 

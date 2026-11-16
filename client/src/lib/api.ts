@@ -3,6 +3,7 @@ import type {
   DiamondItem,
   LatestSnapshotMeta,
   Seller,
+  UsedOffer,
 } from "@/types"
 
 export interface SnapshotSummary {
@@ -177,6 +178,36 @@ export async function fetchCrossCompare(options: CrossCompareOptions) {
   const response = await fetch(`/api/compare/cross?${params}`)
   if (!response.ok) await parseError(response)
   return response.json() as Promise<CrossSellerResponse>
+}
+
+// ── One-time offers the signed-in person has used, by first top-up tier. ──
+
+export async function fetchUsedOffers(gameId: string) {
+  const response = await fetch(`/api/used-offers?gameId=${encodeURIComponent(gameId)}`)
+  if (!response.ok) await parseError(response)
+  return response.json() as Promise<UsedOffer[]>
+}
+
+export async function markOfferUsed(offer: {
+  gameId: string
+  tier: number
+  itemName?: string | null
+  sellerName?: string | null
+}) {
+  const response = await fetch("/api/used-offers", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(offer),
+  })
+  if (!response.ok) await parseError(response)
+  return response.json() as Promise<UsedOffer>
+}
+
+export async function unmarkOfferUsed(gameId: string, tier: number) {
+  const response = await fetch(`/api/used-offers/${encodeURIComponent(gameId)}/${tier}`, {
+    method: "DELETE",
+  })
+  if (!response.ok) await parseError(response)
 }
 
 export async function fetchSnapshotsForPicker(sellerId: string, gameId: string) {

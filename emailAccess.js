@@ -223,6 +223,7 @@ function configureEmailAccess(app, env, providers = createProviders(env, require
     app.use((req, res, next) => {
         const email = devOpen ? "dev@localhost" : sessionEmail(req);
         res.locals.isAdmin = Boolean(email);
+        res.locals.email = email || null;
         if (email) {
             if (!devOpen) res.cookie(cookieName, issueSession(secret, email), { ...cookieOptions, maxAge: COOKIE_AGE });
             return next();

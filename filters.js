@@ -40,9 +40,52 @@ function filterMlDiamondCap(items, maxDiamonds = ML_DEFAULT_MAX_DIAMONDS) {
     });
 }
 
+/*
+ * One-time offers. Sellers say so in the listing's name: "Limit 1 time / ID", "(ONLY ONCE)", "DIAMONDS 1x",
+ * "FIRST TOP UP". They ride on the game's first top-up bonus, which each account gets once per tier (Mobile Legends:
+ * 50, 150, 250 and 500), so one seller's "500 + 500" and another's "565 (500+65) 1x" use up the same thing. The tier
+ * is the key a person marks as used, and every one-time offer on it then stays hidden from them.
+ */
+const ONE_TIME_PATTERN =
+    /\blimit(?:ed)?\s*(?:to\s*)?1\b|\b1\s*times?\b|\bonly\s*once\b|\bonce\b|\b1\s*x\b|\bfirst\s*(?:top[\s-]*up|recharge|purchase)\b|\bone[\s-]*time\b/i;
+// Mobile Legends' first top-up packs listed by their total alone ("165 Diamonds (ONLY ONCE)" is 150 + 15).
+const ML_FIRST_TOP_UP_TOTALS = { 55: 50, 165: 150, 275: 250, 565: 500 };
+
+function isOneTimeListing(itemName) {
+    return ONE_TIME_PATTERN.test(String(itemName || ""));
+}
+
+/** The bonus tier a one-time offer uses up, e.g. 500 for "500 + 500 (Limit 1 time / ID)"; null for a regular offer. */
+function oneTimeTier(item, gameId) {
+    if (!item || !isOneTimeListing(item.itemName)) return null;
+    const split = String(item.itemName).match(/(\d+)\s*\+\s*\d+/);
+    if (split) return Number(split[1]);
+    const total = Number.parseInt(item.diamonds, 10);
+    if (!Number.isFinite(total) || total <= 0) return null;
+    return (isMobileLegendsGame(gameId) && ML_FIRST_TOP_UP_TOTALS[total]) || total;
+}
+
+/** Copies of the items, each one-time offer tagged with its tier (oneTimeTier), regular ones as they are. */
+function tagOneTimeItems(items, gameId) {
+    return items.map((item) => {
+        const tier = oneTimeTier(item, gameId);
+        return tier === null ? item : { ...item, oneTimeTier: tier };
+    });
+}
+
+/** Drops the one-time offers whose tier is in `usedTiers` (numbers). */
+function withoutUsedOneTime(items, gameId, usedTiers) {
+    if (!usedTiers || usedTiers.length === 0) return items;
+    const used = new Set(usedTiers.map(Number));
+    return items.filter((item) => {
+        const tier = oneTimeTier(item, gameId);
+        return tier === null || !used.has(tier);
+    });
+}
+
 function prepareItemsForCompare(items, gameId, options = {}) {
-    const { applyMlFilters = true, maxDiamonds = ML_DEFAULT_MAX_DIAMONDS } = options;
-    let result = items;
+    const { applyMlFilters = true, maxDiamonds = ML_DEFAULT_MAX_DIAMONDS, usedTiers } = options;
+    let result = tagOneTimeItems(withoutUsedOneTime(items, gameId, usedTiers), gameId);
 
     if (applyMlFilters && isMobileLegendsGame(gameId)) {
         result = filterGlobalItems(result);
@@ -55,6 +98,10 @@ function prepareItemsForCompare(items, gameId, options = {}) {
 module.exports = {
     isMobileLegendsGame,
     prepareItemsForCompare,
+    isOneTimeListing,
+    oneTimeTier,
+    tagOneTimeItems,
+    withoutUsedOneTime,
     filterGlobalItems,
     filterMlDiamondCap,
     ML_DEFAULT_MAX_DIAMONDS

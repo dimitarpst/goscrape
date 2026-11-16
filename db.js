@@ -585,6 +585,60 @@ async function consumeSignInLink(tokenHash) {
     return data?.email ?? null;
 }
 
+// ── Used one-time offers ───────────────────────────────────────────────────
+// The first top-up tiers a person has used up (filters.oneTimeTier), so their
+// one-time offers stay hidden from them. Keyed by the signed-in email.
+
+function mapUsedOffer(row) {
+    return {
+        gameId: row.game_id,
+        tier: Number(row.tier),
+        itemName: row.item_name ?? null,
+        sellerName: row.seller_name ?? null,
+        markedAt: row.marked_at
+    };
+}
+
+async function listUsedOffers(email, gameId) {
+    if (!email) return [];
+    let query = getClient()
+        .from("used_one_time_offers")
+        .select("game_id, tier, item_name, seller_name, marked_at")
+        .eq("email", email);
+    if (gameId) query = query.eq("game_id", String(gameId));
+    const { data, error } = await query.order("tier", { ascending: true });
+    if (error) throw new Error(error.message);
+    return (data ?? []).map(mapUsedOffer);
+}
+
+/** The used tiers alone, as numbers, for filters.prepareItemsForCompare. */
+async function listUsedTiers(email, gameId) {
+    return (await listUsedOffers(email, gameId)).map((offer) => offer.tier);
+}
+
+async function markOfferUsed(email, { gameId = DEFAULT_GAME_ID, tier, itemName = null, sellerName = null }) {
+    const { data, error } = await getClient()
+        .from("used_one_time_offers")
+        .upsert(
+            { email, game_id: String(gameId), tier, item_name: itemName, seller_name: sellerName, marked_at: new Date().toISOString() },
+            { onConflict: "email,game_id,tier" }
+        )
+        .select("game_id, tier, item_name, seller_name, marked_at")
+        .single();
+    if (error) throw new Error(error.message);
+    return mapUsedOffer(data);
+}
+
+async function unmarkOfferUsed(email, gameId, tier) {
+    const { error } = await getClient()
+        .from("used_one_time_offers")
+        .delete()
+        .eq("email", email)
+        .eq("game_id", String(gameId))
+        .eq("tier", tier);
+    if (error) throw new Error(error.message);
+}
+
 // ── Scrape jobs ────────────────────────────────────────────────────────────
 // A scrape runs on the server as a job row, so it survives a closed tab and
 // can be started (and watched) by the website or by an AI over MCP.
@@ -743,6 +797,10 @@ module.exports = {
     listStaleScrapeJobs,
     createSignInLink,
     consumeSignInLink,
+    listUsedOffers,
+    listUsedTiers,
+    markOfferUsed,
+    unmarkOfferUsed,
     listSellers,
     addSeller,
     getSeller,

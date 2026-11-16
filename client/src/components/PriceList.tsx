@@ -3,6 +3,7 @@ import { ArrowUpRight } from "lucide-react"
 import { Link } from "react-router-dom"
 import { Avatar } from "@/components/Avatar"
 import { Group } from "@/components/Group"
+import { OneTimeBadge, type OneTimeOffer } from "@/components/OneTime"
 import { PaneToggle } from "@/components/Screen"
 import { Skeleton } from "@/components/Skeleton"
 import { SortHeader } from "@/components/SortHeader"
@@ -33,6 +34,8 @@ export interface PriceRowData {
   url?: string | null
   /** The single best value in the list. Only it gets the accent. */
   best?: boolean
+  /** Works once per game account: gets a 1× tag. */
+  oneTime?: OneTimeOffer
 }
 
 const COLS = {
@@ -62,6 +65,7 @@ export function PriceList({
   scroll,
   paneToggle,
   othersLoading,
+  onOneTime,
   className,
 }: {
   rows: PriceRowData[]
@@ -73,6 +77,8 @@ export function PriceList({
   paneToggle?: boolean
   /** The other sellers' prices are still on their way: hold their column with placeholders. */
   othersLoading?: boolean
+  /** A 1× tag was tapped: ask whether that one-time offer is used. */
+  onOneTime?: (offer: OneTimeOffer) => void
   className?: string
 }) {
   const currency = getGameCurrencyLabels(gameId)
@@ -173,11 +179,16 @@ export function PriceList({
             <Thumb src={row.imageUrl} gameId={gameId} className="lg:size-12" />
 
             <span className={COLS.pack}>
-              <Quantity
-                value={row.quantity}
-                gameId={gameId}
-                className="max-w-full text-base leading-6 lg:text-lg lg:leading-7"
-              />
+              <span className="flex min-w-0 items-center gap-2">
+                <Quantity
+                  value={row.quantity}
+                  gameId={gameId}
+                  className="max-w-full text-base leading-6 lg:text-lg lg:leading-7"
+                />
+                {row.oneTime && onOneTime && (
+                  <OneTimeBadge onClick={() => onOneTime(row.oneTime!)} />
+                )}
+              </span>
               {small && (
                 <span className="block truncate text-sm leading-5 text-muted-foreground lg:hidden">
                   {small}

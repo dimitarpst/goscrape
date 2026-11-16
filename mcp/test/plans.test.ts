@@ -113,3 +113,67 @@ test("the largest budget and target stay quick", () => {
   console.log(`  €${MAX_BUDGET_CENTS / 100} budget: ${budgetMs.toFixed(1)} ms; ${MAX_TARGET} diamond target: ${targetMs.toFixed(1)} ms (25 packs, cold)`);
   assert.ok(budgetMs < 250 && targetMs < 250);
 });
+
+// ---------- one-time packs ----------
+
+const once = (quantity: number, cents: number, tier: string): Pack<string> => ({ quantity, cents, offer: `${quantity}@${cents}x1`, once: tier });
+
+/** Brute force with one-time packs: every choice of at most one pack per tier, plus every multiset of the rest. */
+function everyPlanWithOnce(regular: Pack<string>[], oneTime: Pack<string>[], fits: (quantity: number, cents: number) => boolean) {
+  const tiers = [...new Set(oneTime.map((p) => p.once!))].map((tier) => oneTime.filter((p) => p.once === tier));
+  const out: [number, number, number][] = [];
+  const choose = (g: number, quantity: number, cents: number, n: number) => {
+    if (g === tiers.length) {
+      for (const [q, c, k] of everyPlan(regular, (rq, rc) => fits(quantity + rq, cents + rc))) out.push([quantity + q, cents + c, n + k]);
+      return;
+    }
+    choose(g + 1, quantity, cents, n);
+    for (const p of tiers[g]) if (fits(quantity + p.quantity, cents + p.cents)) choose(g + 1, quantity + p.quantity, cents + p.cents, n + 1);
+  };
+  choose(0, 0, 0, 0);
+  return out;
+}
+
+test("one-time packs: a plan takes at most one per tier, and the answer is still exact", () => {
+  const next = random(7);
+  for (let round = 0; round < 60; round++) {
+    const regular = Array.from({ length: 1 + Math.floor(next() * 3) }, () => pack(5 + Math.floor(next() * 60), 20 + Math.floor(next() * 300)));
+    const oneTime = Array.from({ length: 1 + Math.floor(next() * 4) }, () =>
+      once(10 + Math.floor(next() * 90), 10 + Math.floor(next() * 150), String(1 + Math.floor(next() * 2))),
+    );
+    const all = [...regular, ...oneTime];
+    const budget = 50 + Math.floor(next() * 700);
+    const plan = mostForBudget(all, budget);
+    const best = everyPlanWithOnce(regular, oneTime, (_q, c) => c <= budget)
+      .filter(([q]) => q > 0)
+      .sort((a, b) => b[0] - a[0] || a[1] - b[1])[0];
+    assert.deepEqual(plan ? total(plan) : null, best ? best.slice(0, 2) : null, `budget round ${round}`);
+
+    const target = 20 + Math.floor(next() * 250);
+    const top = target + Math.max(...all.map((p) => p.quantity));
+    const cheapest = everyPlanWithOnce(regular, oneTime, (q) => q < top)
+      .filter(([q]) => q >= target)
+      .sort((a, b) => a[1] - b[1] || b[0] - a[0])[0];
+    const targetPlan = cheapestForTarget(all, target);
+    assert.deepEqual(targetPlan ? total(targetPlan) : null, cheapest ? cheapest.slice(0, 2) : null, `target round ${round}`);
+
+    for (const p of [plan, targetPlan]) {
+      if (!p) continue;
+      const tiers = p.picks.filter((pick) => pick.pack.once !== undefined).map((pick) => pick.pack.once);
+      assert.equal(new Set(tiers).size, tiers.length, "one pack per tier");
+      assert.ok(p.picks.every((pick) => pick.pack.once === undefined || pick.count === 1), "each once");
+    }
+  }
+});
+
+test("one-time packs: a cheap double pack is bought once, then regular packs; only one-time packs still plan", () => {
+  const double = once(1000, 867, "500");
+  const regular = pack(565, 749);
+  assert.deepEqual(total(mostForBudget([double, regular], 2000)!), [1565, 1616]);
+  assert.deepEqual(total(cheapestForTarget([double, regular], 2000)!), [2130, 2365]);
+  assert.deepEqual(total(mostForBudget([double], 5000)!), [1000, 867]);
+  assert.deepEqual(total(cheapestForTarget([double], 500)!), [1000, 867]);
+  assert.equal(cheapestForTarget([double], 1500), null);
+  // Same tier from two sellers: only the better one.
+  assert.deepEqual(total(mostForBudget([double, once(565, 897, "500")], 5000)!), [1000, 867]);
+});

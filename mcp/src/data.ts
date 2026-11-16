@@ -19,6 +19,8 @@ export interface Item {
   diamonds: string;
   pricePerDiamond: string;
   page: number;
+  /** Set by ../filters.js on an offer that works once per game account: the first top-up tier it uses up. */
+  oneTimeTier?: number;
 }
 
 export interface Seller {
@@ -44,6 +46,15 @@ export interface LatestSnapshot {
   sellerId: string;
   sellerName: string;
   snapshot: Snapshot;
+}
+
+/** A first top-up tier someone has used: their one-time offers on it are hidden (../filters.js oneTimeTier). */
+export interface UsedOffer {
+  gameId: string;
+  tier: number;
+  itemName: string | null;
+  sellerName: string | null;
+  markedAt: string;
 }
 
 export type JobStatus = "queued" | "running" | "done" | "failed" | "stopped";
@@ -105,6 +116,10 @@ export interface Data {
   /** db.listLatestSnapshotsForGame plus each snapshot itself: sellers in the same order, sellers without one skipped. */
   latestSnapshotsForGame(gameId: string, sellerIds?: string[]): Promise<LatestSnapshot[]>;
   deleteSnapshot(snapshotId: number): Promise<void>;
+  /** The tiers this email has marked used, lowest first, optionally for one game. No email: none. */
+  listUsedOffers(email: string | null, gameId?: string): Promise<UsedOffer[]>;
+  markOfferUsed(email: string, offer: { gameId: string; tier: number; itemName?: string | null; sellerName?: string | null }): Promise<UsedOffer>;
+  unmarkOfferUsed(email: string, gameId: string, tier: number): Promise<void>;
   insertScrapeJob(input: { sellerIds: string[]; gameId: string; requestedBy: string; progress: JobProgress }): Promise<ScrapeJob>;
   getScrapeJob(id: number): Promise<ScrapeJob | null>;
   findActiveScrapeJob(): Promise<ScrapeJob | null>;
@@ -186,6 +201,16 @@ function mapSnapshot(row: Row): Snapshot {
   return { id: row.id, sellerId: row.seller_id, gameId, gameName: row.game_name ?? null, label: row.label, createdAt: row.created_at, items };
 }
 
+function mapUsedOffer(row: Row): UsedOffer {
+  return {
+    gameId: row.game_id,
+    tier: Number(row.tier),
+    itemName: row.item_name ?? null,
+    sellerName: row.seller_name ?? null,
+    markedAt: row.marked_at,
+  };
+}
+
 function mapScrapeJob(row: Row | null): ScrapeJob | null {
   if (!row) return null;
   return {
@@ -206,6 +231,7 @@ function mapScrapeJob(row: Row | null): ScrapeJob | null {
 
 const SUMMARY_COLUMNS = "id, seller_id, game_id, game_name, label, created_at";
 const SNAPSHOT_COLUMNS = "id, seller_id, game_id, game_name, label, items_json, created_at";
+const USED_COLUMNS = "game_id, tier, item_name, seller_name, marked_at";
 const JOB_COLUMNS = "id, status, game_id, seller_ids, progress, requested_by, attempts, error, created_at, started_at, finished_at, updated_at";
 const JOB_FIELDS: Record<keyof JobPatch, string> = {
   status: "status",
@@ -295,6 +321,33 @@ export function createData(client: SupabaseClient): Data {
 
     async deleteSnapshot(snapshotId) {
       const { error } = await client.from("snapshots").delete().eq("id", snapshotId);
+      fail(error);
+    },
+
+    async listUsedOffers(email, gameId) {
+      if (!email) return [];
+      let query = client.from("used_one_time_offers").select(USED_COLUMNS).eq("email", email);
+      if (gameId) query = query.eq("game_id", String(gameId));
+      const { data: rows, error } = await query.order("tier", { ascending: true });
+      fail(error);
+      return (rows ?? []).map(mapUsedOffer);
+    },
+
+    async markOfferUsed(email, { gameId, tier, itemName = null, sellerName = null }) {
+      const { data: row, error } = await client
+        .from("used_one_time_offers")
+        .upsert(
+          { email, game_id: String(gameId), tier, item_name: itemName, seller_name: sellerName, marked_at: new Date().toISOString() },
+          { onConflict: "email,game_id,tier" },
+        )
+        .select(USED_COLUMNS)
+        .single();
+      fail(error);
+      return mapUsedOffer(row as Row);
+    },
+
+    async unmarkOfferUsed(email, gameId, tier) {
+      const { error } = await client.from("used_one_time_offers").delete().eq("email", email).eq("game_id", String(gameId)).eq("tier", tier);
       fail(error);
     },
 

@@ -32,6 +32,8 @@ export interface DiamondItem {
   diamonds: string
   pricePerDiamond: string
   page: number
+  /** Set on an offer that works once per game account: the first top-up tier it uses up. */
+  oneTimeTier?: number
 }
 
 export interface ComparisonRow {
@@ -62,6 +64,8 @@ export interface CrossSellerListing {
   snapshotId: number
   snapshotLabel: string
   page: number
+  /** Works once per game account: the first top-up tier it uses up. */
+  oneTimeTier?: number | null
 }
 
 export interface CrossSellerRow {
@@ -117,6 +121,17 @@ export interface CrossSellerResponse {
   sellers: CrossSellerSellerMeta[]
   rows: CrossSellerRow[]
   summary: CrossSellerSummary
+  /** The first top-up tiers this person has used: their one-time offers are left out of rows. */
+  usedOffers?: UsedOffer[]
+}
+
+/** A first top-up tier someone has used up. One-time offers on it are hidden from them. */
+export interface UsedOffer {
+  gameId: string
+  tier: number
+  itemName: string | null
+  sellerName: string | null
+  markedAt: string
 }
 
 export interface LatestSnapshotMeta extends CrossSellerSellerMeta {
