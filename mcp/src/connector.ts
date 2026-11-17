@@ -326,19 +326,13 @@ function database(env: Env): SupabaseClient {
   return supabase.client;
 }
 
-/** Wakes the website on Render. A Worker keeps going about 30 s after answering, less than a cold start, so this may be
- *  cut off; the website's runner also looks for queued jobs as it boots, so the scrape runs either way. */
+/** Wakes the website on Render, through the database: Render answers a sleeping free service's wake-up from a Worker
+ *  with 429 and stays asleep, but one from Supabase boots it (wake_website, add-wake-website.sql). The website's runner
+ *  looks for queued jobs as it boots, so the scrape starts on its own. */
 async function wakeRender(env: Env): Promise<void> {
-  const url = `${(env.WAKE_URL || env.RENDER_URL).replace(/\/$/, "")}/healthz`;
-  const started = Date.now();
-  // Logged so Workers Logs show whether a wake got through (a few seconds' request is enough to boot Render).
-  try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(28_000) });
-    console.log(`wakeRender ${url}: ${res.status} after ${Date.now() - started} ms`);
-  } catch (error) {
-    // Asleep servers time out; the request has done its job by then.
-    console.log(`wakeRender ${url}: ${error instanceof Error ? error.message : String(error)} after ${Date.now() - started} ms`);
-  }
+  const { data, error } = await database(env).rpc("wake_website");
+  // Logged so Workers Logs show each wake; Render's answer is in net._http_response under this id.
+  console.log(error ? `wakeRender failed: ${error.message}` : `wakeRender: pg_net request ${data}`);
 }
 
 async function mcp(req: Request, env: Env, ctx: McpContext): Promise<Response> {

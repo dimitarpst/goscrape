@@ -4,13 +4,8 @@ export interface Env {
   /** Supabase project URL and its secret (service) key: every table is RLS-locked, like the website's. */
   SUPABASE_URL: string;
   SUPABASE_KEY: string;
-  /** The website on Render. Links to app pages start here. */
+  /** The website on Render. Links to app pages start here; scrapes wake it through Supabase (wake_website). */
   RENDER_URL: string;
-  /**
-   * Where scrapes wake the website (GET /healthz): its onrender.com address. A Worker's fetch to scrape.govrse.app,
-   * a DNS-only name in this Worker's own zone, never reached Render (16 Nov 2026). Unset: RENDER_URL.
-   */
-  WAKE_URL?: string;
   /** This Worker's own https origin, e.g. https://scrape-mcp.govrse.app (http://localhost:8790 in dev). */
   PUBLIC_ORIGIN: string;
   /** Comma-separated hosts AI apps may return to after sign-in (https). Unset: claude.ai,claude.com. */

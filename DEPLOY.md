@@ -93,7 +93,9 @@ failed.
 A separate Cloudflare Worker in `mcp/` lets an AI (Claude, or any MCP client you allow) read prices, start and
 watch scrapes, and manage sellers. It reads Supabase directly, so it answers
 instantly even while Render sleeps; a scrape it starts queues a job here and
-wakes Render. Setup, secrets and the sign-in flow are in `mcp/README.md`.
+wakes Render through Supabase (`wake_website()`, `supabase/migrations/add-wake-website.sql`):
+Render answers a wake-up from a Cloudflare Worker with 429 and stays asleep.
+Setup, secrets and the sign-in flow are in `mcp/README.md`.
 - Free Render services sleep after 15 minutes without inbound traffic.
   Monitoring requests can prevent idle sleep, but do not prevent restarts,
   quota exhaustion, or suspension for excessive outbound traffic. Free
