@@ -14,7 +14,7 @@ const { calculateCheckoutPrice } = require("./checkoutPricing");
 const db = require("./db");
 const { createAskHandler } = require("./chat");
 const { buildCrossSellerComparison } = require("./comparison");
-const { prepareItemsForCompare, tagOneTimeItems, ML_DEFAULT_MAX_DIAMONDS } = require("./filters");
+const { prepareItemsForCompare, tagOneTimeItems, isWeeklyDiamondPass, ML_DEFAULT_MAX_DIAMONDS } = require("./filters");
 const { createListingUrlEnricher } = require("./listingUrls");
 const { configureHosting } = require("./hosting");
 const { createScrapeJobRunner } = require("./scrapeJobs");
@@ -236,9 +236,12 @@ app.get("/scrapePage", async (req, res) => {
 });
 
 function extractDiamonds(title) {
-    if (/weekly\s+diamond\s+pass/i.test(title)) {
+    if (isWeeklyDiamondPass(title)) {
         return "220";
     }
+
+    // "OPEN 24 HOURS!!" is opening hours, not a pack size.
+    title = title.replace(/\bopen\s*24\s*(?:hours?|hrs?|h)\b/gi, " ");
 
     const bonusMatch = title.match(
         /(\d+)\s*\+\s*(\d+)\s*(?:[Dd]iamond|[Dd]aimond|[Cc]rystal)/i
@@ -249,11 +252,12 @@ function extractDiamonds(title) {
         );
     }
 
+    // "27.864 DIAMONDS" is 27864: a dot or comma before three digits groups thousands.
     const amountMatch = title.match(
-        /(\d+)([kK])?\s*(?:[Dd]iamond|[Dd]aimond|[Cc]rystal|[Bb]-[Cc]hip)/i
+        /(\d{1,3}(?:[.,]\d{3})+|\d+)([kK])?\s*(?:[Dd]iamond|[Dd]aimond|[Cc]rystal|[Bb]-[Cc]hip)/i
     );
     if (amountMatch) {
-        const base = parseInt(amountMatch[1], 10);
+        const base = parseInt(amountMatch[1].replace(/[.,]/g, ""), 10);
         return amountMatch[2] ? String(base * 1000) : String(base);
     }
 
@@ -399,16 +403,10 @@ function extractData(html, gameId = DEFAULT_GAME_ID) {
                 if (!pricing) return;
                 price = pricing.price;
 
+                // The count is the listing's own. A price that looks too high for it stays too high: Kaleoz sells
+                // KarirGaming's "86 Diamond" at €11.26 as 86 diamonds, not 860.
                 if (diamonds !== "N/A" && diamonds !== "0") {
                     pricePerDiamond = (parseFloat(price) / parseFloat(diamonds)).toFixed(6);
-                }
-
-                if (shouldApplyMlFilters(gameId)) {
-                    if (diamonds !== "N/A" && parseInt(diamonds) <= 5000) {
-                        if (pricePerDiamond !== "N/A" && parseFloat(pricePerDiamond) > 0.05) {
-                            diamonds += "0";
-                        }
-                    }
                 }
 
                 const cleanedTitle = cleanTitle(rawTitle, gameId);
@@ -925,5 +923,6 @@ module.exports = {
     scrapeJobs,
     loadSellerContext,
     fetchFilteredStorePage,
-    extractData
+    extractData,
+    extractQuantity
 };

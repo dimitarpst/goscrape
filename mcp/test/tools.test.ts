@@ -193,6 +193,20 @@ test("best_for_budget: exact, mixing sellers, and the best single seller", async
   await assert.rejects(tools.best_for_budget({ budget: 5, sellerIds: [THIRD] }), /Start one with scrape/);
 });
 
+test("the Weekly Diamond Pass is left out of plans however a seller words it", async () => {
+  for (const name of ["WEEKLY DIAMONDS PASS MOBILE LEGEND", "WEEKLY PASS DIAMONDS (GL)"]) {
+    const tables = seed();
+    const latest = tables.snapshots.find((s) => s.id === 2)!;
+    latest.items_json = latest.items_json.map((i) => (/weekly/i.test(i.itemName) ? { ...i, itemName: name } : i));
+    const { tools } = setup(tables);
+    const without = await tools.best_for_budget({ budget: 3 });
+    assert.match(without.notes.join(" "), /Weekly Diamond Pass is left out/, name);
+    assert.ok(!without.best!.packs.some((p) => p.quantity === 220), name);
+    const withPass = await tools.best_for_budget({ budget: 3, includeWeeklyPass: true });
+    assert.ok(withPass.best!.packs.some((p) => p.quantity === 220), name);
+  }
+});
+
 test("best_for_target: the cheapest way to at least N diamonds, exact", async () => {
   const { tools } = setup();
   for (const diamonds of [1, 100, 257, 600]) {

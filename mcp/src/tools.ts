@@ -9,7 +9,7 @@ import {
   flattenCrossSellerListings,
   sortByPpd,
 } from "../../comparison.js";
-import { ML_DEFAULT_MAX_DIAMONDS, oneTimeTier, prepareItemsForCompare, tagOneTimeItems, withoutUsedOneTime } from "../../filters.js";
+import { isWeeklyDiamondPass, ML_DEFAULT_MAX_DIAMONDS, oneTimeTier, prepareItemsForCompare, tagOneTimeItems, withoutUsedOneTime } from "../../filters.js";
 import { comparePurchaseOptions } from "../../purchaseCalc.js";
 import { GAME_NAMES, initialProgress } from "../../scrapeJobs.js";
 import type { Data, Item, JobSellerProgress, ScrapeJob, Snapshot, SnapshotSummary, UsedOffer } from "./data.ts";
@@ -94,7 +94,7 @@ function usedNote(used: UsedOffer[]): string[] {
   return [`One-time offers on first top-up tiers the user has used (${used.map((u) => u.tier).join(", ")}) are left out. unmark_offer_used shows a tier again.`];
 }
 
-const isWeeklyPass = (item: { itemName: string }) => /weekly\s*(diamond\s*)?pass/i.test(item.itemName);
+const isWeeklyPass = (item: { itemName: string }) => isWeeklyDiamondPass(item.itemName);
 
 /** Pictures mean nothing to the model; links do. Removes every imageUrl, however deep. */
 export function withoutImages<T>(value: T): T {

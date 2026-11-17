@@ -19,6 +19,14 @@ function isMobileLegendsGame(gameId) {
     return String(gameId) === DEFAULT_GAME_ID;
 }
 
+// Mobile Legends' Weekly Diamond Pass (220 diamonds over 7 days), however a seller words it: "Weekly Diamond Pass",
+// "WEEKLY DIAMONDS PASS", "WEEKLY PASS DIAMONDS". Not the "Weekly Elite Bundle".
+const WEEKLY_PASS_PATTERN = /\bweekly\s*(?:diamonds?\s*)?pass\b/i;
+
+function isWeeklyDiamondPass(itemName) {
+    return WEEKLY_PASS_PATTERN.test(String(itemName || ""));
+}
+
 function isGlobalListing(itemName) {
     const upper = itemName.toUpperCase();
     if (upper.includes("GLOBAL EXCEPT")) return true;
@@ -97,6 +105,7 @@ function prepareItemsForCompare(items, gameId, options = {}) {
 
 module.exports = {
     isMobileLegendsGame,
+    isWeeklyDiamondPass,
     prepareItemsForCompare,
     isOneTimeListing,
     oneTimeTier,
