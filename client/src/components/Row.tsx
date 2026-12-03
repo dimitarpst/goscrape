@@ -24,8 +24,9 @@ interface RowProps {
   className?: string
 }
 
+// concentric with Group: 28 − 12 (its p-5 less the body's -mx-2)
 const base =
-  "flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors duration-150 lg:gap-4"
+  "flex w-full items-center gap-3 rounded-[16px] px-3 py-2.5 text-left transition-colors duration-150 lg:gap-4"
 
 /** One line inside a Group: label and detail on the left, value on the right, then a chevron. */
 export function Row({

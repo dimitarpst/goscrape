@@ -63,7 +63,8 @@ export function Group({
                 type="button"
                 onClick={onToggle}
                 aria-expanded={!collapsed}
-                className="group -my-1 -ml-2 flex min-w-0 items-center gap-1.5 rounded-xl py-1 pr-2 pl-2 text-left transition-colors hover:bg-foreground/8"
+                // concentric: 28 − 12 (p-5 less -ml-2)
+                className="group -my-1 -ml-2 flex min-w-0 items-center gap-1.5 rounded-[16px] py-1 pr-2 pl-2 text-left transition-colors hover:bg-foreground/8"
               >
                 <h2 className="truncate text-lg leading-7 font-medium lg:text-xl">{title}</h2>
                 <ChevronDown

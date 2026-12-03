@@ -161,7 +161,8 @@ export function PriceList({
           <div
             key={row.key}
             className={cn(
-              "relative flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors duration-150 lg:gap-4 lg:py-3",
+              // concentric with Group: 28 − 12 (its p-5 less the body's -mx-2)
+              "relative flex w-full items-center gap-3 rounded-[16px] px-3 py-2.5 text-left transition-colors duration-150 lg:gap-4 lg:py-3",
               row.url && "hover:bg-foreground/8",
             )}
           >
@@ -173,7 +174,7 @@ export function PriceList({
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label={`Open the ${formatDiamonds(row.quantity)} ${currency.quantityPlural} listing on Kaleoz`}
-                className="absolute inset-0 rounded-2xl"
+                className="absolute inset-0 rounded-[16px]"
               />
             )}
             <Thumb src={row.imageUrl} gameId={gameId} className="lg:size-12" />

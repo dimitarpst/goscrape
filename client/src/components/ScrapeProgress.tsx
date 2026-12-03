@@ -128,7 +128,8 @@ export function ScrapeProgress({
             <li
               key={entry.sellerId}
               className={cn(
-                "flex items-center gap-3 rounded-2xl px-2 py-2 transition-colors",
+                // concentric: 28 − 20 is under half of 28, so it eases from 14 toward its own 24 → 15.4
+                "flex items-center gap-3 rounded-[15px] px-2 py-2 transition-colors",
                 entry === current && "bg-foreground/5",
               )}
             >

@@ -329,7 +329,8 @@ export function ChangesPage() {
                       ? { href: row.listingUrl, target: "_blank", rel: "noopener noreferrer" }
                       : {})}
                     className={cn(
-                      "flex items-center gap-3 rounded-2xl px-3 py-2.5 transition-colors duration-150 lg:gap-4 lg:py-3",
+                      // concentric with Group: 28 − 12 (its p-5 less the body's -mx-2)
+                      "flex items-center gap-3 rounded-[16px] px-3 py-2.5 transition-colors duration-150 lg:gap-4 lg:py-3",
                       row.listingUrl && "hover:bg-foreground/8",
                     )}
                   >

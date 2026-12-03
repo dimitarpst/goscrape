@@ -45,7 +45,9 @@ export function SellerTiles({
         <Link
           key={tile.sellerId}
           to={tile.to}
-          className="flex flex-col items-center gap-1 rounded-2xl px-3 py-4 text-center transition-colors hover:bg-foreground/8 lg:py-6"
+          // concentric with Group: 28 − 16 (p-5 less -mx-2 plus the callers' px-1) is under half
+          // of 28, so it eases from 14 toward its own 24 → 14.5
+          className="flex flex-col items-center gap-1 rounded-[14px] px-3 py-4 text-center transition-colors hover:bg-foreground/8 lg:py-6"
         >
           <Avatar name={tile.name} className="mb-2 size-14 text-xl lg:size-16 lg:text-2xl" />
           <span className="w-full truncate text-base leading-6 font-medium lg:text-lg lg:leading-7">
