@@ -4,7 +4,8 @@ import { DEFAULT_GAME_ID } from "@/types"
 export function parseSellerId(input: string) {
   const trimmed = input.trim()
 
-  const urlMatch = trimmed.match(/seller_id=(\d+)/i)
+  // Store links: kaleoz.com/seller/2382356 (since December 2026) or the old /seller/stores?seller_id=2382356.
+  const urlMatch = trimmed.match(/seller_id=(\d+)/i) ?? trimmed.match(/\/seller\/(\d+)/i)
   if (urlMatch) return urlMatch[1]
 
   if (/^\d+$/.test(trimmed)) return trimmed
@@ -36,5 +37,5 @@ export async function fetchSellerMeta(
 }
 
 export function sellerStoreUrl(sellerId: string) {
-  return `https://www.kaleoz.com/seller/stores?seller_id=${sellerId}`
+  return `https://www.kaleoz.com/seller/${sellerId}`
 }

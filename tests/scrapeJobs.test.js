@@ -49,33 +49,40 @@ function fakeDb({ sellers = [["1", "Alpha"], ["2", "Beta"]] } = {}) {
             const saved = { id: 100 + snapshots.length, sellerId, items, gameId };
             snapshots.push(saved);
             return saved;
+        },
+        async getLatestSnapshotSummary(sellerId, gameId) {
+            const latest = snapshots.filter((s) => s.sellerId === sellerId && s.gameId === gameId).at(-1);
+            return latest ? { id: latest.id } : null;
+        },
+        async getSnapshot(id) {
+            return clone(snapshots.find((s) => s.id === id) ?? null);
         }
     };
     return db;
 }
 
-// Kaleoz: seller 1 has 2 pages of 2 packs, seller 2 has 1 page.
-function fakeKaleoz({ failSeller, pagesFor = { 1: 2, 2: 1 }, onPage } = {}) {
+// Kaleoz: seller 1 has 2 listings of 2 packs, seller 2 has 1 listing.
+function fakeKaleoz({ failSeller, pagesFor = { 1: 2, 2: 1 }, onPage, emptySeller } = {}) {
     return {
         async loadSellerContext(sellerId) {
-            return { cookies: "c", totalPages: pagesFor[sellerId] ?? 1, sellerName: `Store ${sellerId}` };
+            const listings = Array.from({ length: pagesFor[sellerId] ?? 1 }, (_, i) => ({ url: `l${i + 1}` }));
+            return { sellerId, listings, totalPages: listings.length, sellerName: `Store ${sellerId}` };
         },
-        async fetchFilteredStorePage(sellerId, gameId, page) {
-            await onPage?.(sellerId, page);
-            if (sellerId === failSeller) throw new Error("Kaleoz said no");
-            return `${sellerId}:${page}`;
-        },
-        extractData(html) {
-            return [{ itemName: `${html} a` }, { itemName: `${html} b` }];
+        async scrapeListing(context, index) {
+            const page = index + 1;
+            await onPage?.(context.sellerId, page);
+            if (context.sellerId === failSeller) throw new Error("Kaleoz said no");
+            if (context.sellerId === emptySeller) return [];
+            return [{ itemName: `${context.sellerId}:${page} a` }, { itemName: `${context.sellerId}:${page} b` }];
         }
     };
 }
 
 const quiet = { error() {} };
 
-test("a job scrapes every seller page by page and saves one snapshot each", async () => {
+test("a job scrapes every seller listing by listing and saves one snapshot each", async () => {
     const db = fakeDb();
-    const runner = createScrapeJobRunner({ db, ...fakeKaleoz(), log: quiet });
+    const runner = createScrapeJobRunner({ db, ...fakeKaleoz(), log: quiet, retryWaitMs: 1 });
 
     const { job, joined } = await runner.start({ gameId: "130" });
     assert.equal(joined, false);
@@ -97,7 +104,7 @@ test("a job scrapes every seller page by page and saves one snapshot each", asyn
 
 test("selected sellers scrape only those, and unknown sellers are refused", async () => {
     const db = fakeDb();
-    const runner = createScrapeJobRunner({ db, ...fakeKaleoz(), log: quiet });
+    const runner = createScrapeJobRunner({ db, ...fakeKaleoz(), log: quiet, retryWaitMs: 1 });
 
     const { job } = await runner.start({ gameId: "130", sellerIds: ["2"] });
     await runner.drain();
@@ -109,7 +116,7 @@ test("selected sellers scrape only those, and unknown sellers are refused", asyn
 
 test("asking while a job is active joins it instead of starting another", async () => {
     const db = fakeDb();
-    const runner = createScrapeJobRunner({ db, ...fakeKaleoz(), log: quiet });
+    const runner = createScrapeJobRunner({ db, ...fakeKaleoz(), log: quiet, retryWaitMs: 1 });
     // Keep the first job queued: don't let the runner pick it up yet.
     runner.kick = () => {};
     const first = await db.insertScrapeJob({ sellerIds: ["1"], gameId: "130", progress: {} });
@@ -119,9 +126,9 @@ test("asking while a job is active joins it instead of starting another", async 
     assert.equal(db.jobs.length, 1);
 });
 
-test("a seller whose pages keep failing is marked failed; the others still save", async () => {
+test("a seller whose listings keep failing is marked failed; the others still save", async () => {
     const db = fakeDb();
-    const runner = createScrapeJobRunner({ db, ...fakeKaleoz({ failSeller: "1" }), log: quiet });
+    const runner = createScrapeJobRunner({ db, ...fakeKaleoz({ failSeller: "1" }), log: quiet, retryWaitMs: 1 });
 
     const { job } = await runner.start({ gameId: "130" });
     await runner.drain();
@@ -135,16 +142,16 @@ test("a seller whose pages keep failing is marked failed; the others still save"
     assert.deepEqual(db.snapshots.map((snapshot) => snapshot.sellerId), ["2"]);
 });
 
-test("stopping a running job halts it before the next page and saves nothing more", async () => {
+test("stopping a running job halts it before the next listing and saves nothing more", async () => {
     const db = fakeDb();
     let runner;
     const kaleoz = fakeKaleoz({
         onPage: async (sellerId, page) => {
-            // Stop arrives (from the website or an AI) while seller 1, page 1 loads.
+            // Stop arrives (from the website or an AI) while seller 1, listing 1 loads.
             if (sellerId === "1" && page === 1) await runner.stop(db.jobs[0].id);
         }
     });
-    runner = createScrapeJobRunner({ db, ...kaleoz, log: quiet });
+    runner = createScrapeJobRunner({ db, ...kaleoz, log: quiet, retryWaitMs: 1 });
 
     const { job } = await runner.start({ gameId: "130" });
     await runner.drain();
@@ -157,7 +164,7 @@ test("stopping a running job halts it before the next page and saves nothing mor
 
 test("a job orphaned by a restart is queued again once, then given up", async () => {
     const db = fakeDb();
-    const runner = createScrapeJobRunner({ db, ...fakeKaleoz(), log: quiet });
+    const runner = createScrapeJobRunner({ db, ...fakeKaleoz(), log: quiet, retryWaitMs: 1 });
     const job = await db.insertScrapeJob({ sellerIds: ["1"], gameId: "130", progress: {} });
 
     Object.assign(db.jobs[0], { status: "running", attempts: 1 });
@@ -169,4 +176,25 @@ test("a job orphaned by a restart is queued again once, then given up", async ()
     const given = await db.getScrapeJob(job.id);
     assert.equal(given.status, "failed");
     assert.match(given.error, /restarted/);
+});
+
+test("a seller who sold the game before but lists nothing now gets an empty snapshot; one who never did gets none", async () => {
+    const db = fakeDb();
+    db.snapshots.push({ id: 50, sellerId: "1", gameId: "130", items: [{ itemName: "old" }] });
+    const runner = createScrapeJobRunner({ db, ...fakeKaleoz({ emptySeller: "1" }), log: quiet, retryWaitMs: 1 });
+
+    const { job } = await runner.start({ gameId: "130" });
+    await runner.drain();
+    let done = await db.getScrapeJob(job.id);
+    assert.equal(done.progress.sellers[0].status, "empty");
+    assert.deepEqual(db.snapshots.at(-2), { id: 101, sellerId: "1", items: [], gameId: "130" });
+
+    // Scraped again, still empty: its latest is already empty, so nothing more is saved.
+    const count = db.snapshots.length;
+    const again = await runner.start({ gameId: "130", sellerIds: ["1"] });
+    await runner.drain();
+    done = await db.getScrapeJob(again.job.id);
+    assert.equal(done.progress.sellers[0].status, "empty");
+    assert.equal(done.progress.sellers[0].snapshotId, null);
+    assert.equal(db.snapshots.length, count);
 });

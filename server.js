@@ -1,33 +1,18 @@
 // node server.js
 
 const express = require("express");
-const axios = require("axios");
 const path = require("path");
-// jsdom is the heaviest module here (most of the boot time on Render's small
-// instance), and only scraping needs it, so it loads on the first scrape.
-let JSDOMClass = null;
-function parseHtml(html) {
-    if (!JSDOMClass) JSDOMClass = require("jsdom").JSDOM;
-    return new JSDOMClass(html).window.document;
-}
-const { calculateCheckoutPrice } = require("./checkoutPricing");
 const db = require("./db");
 const { createAskHandler } = require("./chat");
 const { buildCrossSellerComparison } = require("./comparison");
-const { prepareItemsForCompare, tagOneTimeItems, isWeeklyDiamondPass, ML_DEFAULT_MAX_DIAMONDS } = require("./filters");
-const { createListingUrlEnricher } = require("./listingUrls");
+const { prepareItemsForCompare, tagOneTimeItems, ML_DEFAULT_MAX_DIAMONDS } = require("./filters");
+const kaleoz = require("./kaleoz");
 const { configureHosting } = require("./hosting");
 const { createScrapeJobRunner } = require("./scrapeJobs");
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
-const KALEOZ_BASE = "https://www.kaleoz.com";
-// A hung Kaleoz request must not stall a scrape job forever.
-const KALEOZ_TIMEOUT_MS = 30000;
 const DEFAULT_GAME_ID = "130";
-const PGR_GAME_ID = "525";
-const USER_AGENT =
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/58.0.3029.110 Safari/537.3";
 
 configureHosting(app);
 app.use(express.json({ limit: "25mb" }));
@@ -35,128 +20,10 @@ app.use(express.json({ limit: "25mb" }));
 const clientDist = path.join(__dirname, "client", "dist");
 const clientIndex = path.join(clientDist, "index.html");
 
-const API_PATHS = new Set(["/scrapePage", "/sellerMeta", "/sellerGames"]);
+const API_PATHS = new Set(["/sellerMeta", "/sellerGames"]);
 
 function isBackendRoute(urlPath) {
     return urlPath.startsWith("/api/") || API_PATHS.has(urlPath);
-}
-
-function sellerStoreUrl(sellerId) {
-    return `${KALEOZ_BASE}/seller/stores?seller_id=${sellerId}`;
-}
-
-function parseCookies(setCookieHeader) {
-    return (setCookieHeader ?? [])
-        .map((cookie) => cookie.split(";")[0])
-        .join("; ");
-}
-
-async function fetchSellerPageHtml(sellerId) {
-    const response = await axios.get(sellerStoreUrl(sellerId), {
-        headers: { "User-Agent": USER_AGENT },
-        timeout: KALEOZ_TIMEOUT_MS
-    });
-
-    return {
-        html: response.data,
-        cookies: parseCookies(response.headers["set-cookie"])
-    };
-}
-
-function parseSellerName(html, sellerId) {
-    const document = parseHtml(html);
-    return (
-        document.querySelector(".seller_info .name")?.textContent?.trim() ||
-        document.title.split("｜")[0]?.trim() ||
-        `Seller ${sellerId}`
-    );
-}
-
-function parseGames(html) {
-    const document = parseHtml(html);
-    const select = document.querySelector("#game_name");
-
-    if (!select) return [];
-
-    return [...select.querySelectorAll("option")]
-        .map((option) => ({
-            id: option.getAttribute("value"),
-            name: option.textContent.trim()
-        }))
-        .filter((game) => game.id && game.id !== "0");
-}
-
-async function postKaleozAjax(path, data, cookies, sellerId) {
-    const response = await axios.post(
-        `${KALEOZ_BASE}${path}`,
-        new URLSearchParams(data).toString(),
-        {
-            headers: {
-                "User-Agent": USER_AGENT,
-                "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
-                "X-Requested-With": "XMLHttpRequest",
-                Cookie: cookies,
-                Referer: sellerStoreUrl(sellerId)
-            },
-            timeout: KALEOZ_TIMEOUT_MS,
-            responseType: path === "/ajax/seller-store" ? "text" : "json",
-            validateStatus: () => true
-        }
-    );
-
-    return response;
-}
-
-async function fetchFilteredStorePage(sellerId, gameId, page, cookies) {
-    const response = await postKaleozAjax(
-        "/ajax/seller-store",
-        {
-            gid: gameId,
-            seller_id: sellerId,
-            category_name: 0,
-            sort: "price|asc",
-            page,
-            keyword: ""
-        },
-        cookies,
-        sellerId
-    );
-
-    if (response.status !== 200) {
-        throw new Error(`Kaleoz store request failed (${response.status})`);
-    }
-
-    return response.data;
-}
-
-async function fetchFilteredTotalPages(sellerId, gameId, cookies) {
-    const response = await postKaleozAjax(
-        "/ajax/show_seller_servers",
-        { gid: gameId, seller_id: sellerId },
-        cookies,
-        sellerId
-    );
-
-    if (response.status !== 200 || !response.data) {
-        return 1;
-    }
-
-    const totalPages = parseInt(response.data.total_page, 10);
-    return Number.isNaN(totalPages) || totalPages < 1 ? 1 : totalPages;
-}
-
-async function loadSellerContext(sellerId, gameId = DEFAULT_GAME_ID) {
-    const { html, cookies } = await fetchSellerPageHtml(sellerId);
-    const totalPages = await fetchFilteredTotalPages(sellerId, gameId, cookies);
-
-    return {
-        html,
-        cookies,
-        sellerName: parseSellerName(html, sellerId),
-        games: parseGames(html),
-        totalPages,
-        gameId: String(gameId)
-    };
 }
 
 app.get("/sellerGames", async (req, res) => {
@@ -167,12 +34,8 @@ app.get("/sellerGames", async (req, res) => {
     }
 
     try {
-        const { html } = await fetchSellerPageHtml(sellerId);
-        res.json({
-            sellerId: String(sellerId),
-            sellerName: parseSellerName(html, sellerId),
-            games: parseGames(html)
-        });
+        const { sellerName, games } = await kaleoz.fetchSellerInfo(sellerId);
+        res.json({ sellerId: String(sellerId), sellerName, games });
     } catch (error) {
         console.error(`Error fetching games for ${sellerId}:`, error.message);
         res.status(500).json({ error: `Error fetching games: ${error.message}` });
@@ -188,7 +51,7 @@ app.get("/sellerMeta", async (req, res) => {
     }
 
     try {
-        const context = await loadSellerContext(sellerId, gameId);
+        const context = await kaleoz.loadSellerContext(sellerId, gameId);
         res.json({
             sellerId: String(sellerId),
             sellerName: context.sellerName,
@@ -201,251 +64,10 @@ app.get("/sellerMeta", async (req, res) => {
     }
 });
 
-app.get("/scrapePage", async (req, res) => {
-    const sellerId = req.query.sellerId;
-    const page = parseInt(req.query.page, 10) || 1;
-    const gameId = req.query.gameId || DEFAULT_GAME_ID;
-
-    if (!sellerId) {
-        return res.status(400).json({ error: "sellerId is required" });
-    }
-
-    console.log(
-        `Scraping seller ${sellerId} game ${gameId} page ${page}`
-    );
-
-    try {
-        const { cookies, totalPages } = await loadSellerContext(sellerId, gameId);
-        const html = await fetchFilteredStorePage(sellerId, gameId, page, cookies);
-        const items = extractData(html, String(gameId));
-
-        res.json({
-            sellerId,
-            gameId: String(gameId),
-            page,
-            totalPages,
-            items
-        });
-    } catch (error) {
-        console.error(
-            `Error scraping seller ${sellerId} game ${gameId} page ${page}:`,
-            error.message
-        );
-        res.status(500).json({ error: `Error scraping page ${page}: ${error.message}` });
-    }
-});
-
-function extractDiamonds(title) {
-    if (isWeeklyDiamondPass(title)) {
-        return "220";
-    }
-
-    // "OPEN 24 HOURS!!" is opening hours, not a pack size.
-    title = title.replace(/\bopen\s*24\s*(?:hours?|hrs?|h)\b/gi, " ");
-
-    const bonusMatch = title.match(
-        /(\d+)\s*\+\s*(\d+)\s*(?:[Dd]iamond|[Dd]aimond|[Cc]rystal)/i
-    );
-    if (bonusMatch) {
-        return String(
-            parseInt(bonusMatch[1], 10) + parseInt(bonusMatch[2], 10)
-        );
-    }
-
-    // "27.864 DIAMONDS" is 27864: a dot or comma before three digits groups thousands.
-    const amountMatch = title.match(
-        /(\d{1,3}(?:[.,]\d{3})+|\d+)([kK])?\s*(?:[Dd]iamond|[Dd]aimond|[Cc]rystal|[Bb]-[Cc]hip)/i
-    );
-    if (amountMatch) {
-        const base = parseInt(amountMatch[1].replace(/[.,]/g, ""), 10);
-        return amountMatch[2] ? String(base * 1000) : String(base);
-    }
-
-    const kMatch = title.match(/(\d+)([kK])\b/);
-    if (kMatch) {
-        return String(parseInt(kMatch[1], 10) * 1000);
-    }
-
-    const fallback = title.match(/(\d+)/);
-    if (fallback) {
-        return fallback[1] === "1" ? "220" : fallback[1];
-    }
-
-    return "N/A";
-}
-
-function isGlobalListing(itemName) {
-    const upper = itemName.toUpperCase();
-
-    if (upper.includes("GLOBAL EXCEPT")) return true;
-    if (upper.includes("(GL)")) return true;
-    if (/\bNO\s+INDONESIA\b/.test(upper)) return true;
-    if (/\bNO\s+MALAYSIA\b/.test(upper)) return true;
-
-    const regionalOnlyPatterns = [
-        /\bINDONESIA\s+OK\b/i,
-        /\bINDONESIA\s+ONLY\b/i,
-        /\(\s*INDONESIA\b/i,
-        /\bMALAYSIA\s+ONLY\b/i,
-        /\(\s*MALAYSIA\b/i,
-        /\bMALAYSIA\b/i,
-        /\bSINGAPORE\b/i,
-        /\bPHILIPPINES?\b/i,
-        /\bVIETNAM\b/i,
-        /\bRUSSIA(N)?\b/i
-    ];
-
-    return !regionalOnlyPatterns.some((pattern) => pattern.test(itemName));
-}
-
-function cleanTitle(title, gameId = DEFAULT_GAME_ID) {
-    const patternsToRemove = [
-        /\[[^\]]+\]\s*/g,
-        /\(NO LOGIN Information Required\)/gi,
-        /\s*(?:via|Top up)\s+UID\s+By\s+[\w.]+\s*/gi,
-        /\s*open\s+24\s*hr\.?/gi
-    ];
-
-    if (String(gameId) === DEFAULT_GAME_ID) {
-        patternsToRemove.push(
-            /Mobile Legends:\s*/gi,
-            /Mobile Legends\s*/gi,
-            /Bang Bang\s*\([^)]+\)\s*[-–]?\s*/gi
-        );
-    }
-
-    patternsToRemove.forEach((pattern) => {
-        title = title.replace(pattern, "");
-    });
-
-    return title
-        .replace(/^[\s:–\-]+/, "")
-        .replace(/\s+/g, " ")
-        .trim();
-}
-
-function extractQuantity(title, gameId = DEFAULT_GAME_ID) {
-    if (String(gameId) === PGR_GAME_ID) {
-        const rcMatch = title.match(/(\d+)\s*RC\b/i);
-        if (rcMatch) return rcMatch[1];
-    }
-
-    if (String(gameId) === DEFAULT_GAME_ID) {
-        return extractDiamonds(title);
-    }
-
-    const unitMatch = title.match(
-        /(\d+)([kK])?\s*(?:RC|Crystals?|Coins?|Gems?|Diamonds?|UC|VP)\b/i
-    );
-    if (unitMatch) {
-        const base = parseInt(unitMatch[1], 10);
-        return unitMatch[2] ? String(base * 1000) : String(base);
-    }
-
-    const fallback = title.match(/(\d+)/);
-    return fallback ? fallback[1] : "N/A";
-}
-
-function shouldApplyMlFilters(gameId) {
-    return String(gameId) === DEFAULT_GAME_ID;
-}
-
-function normalizeKaleozImage(url) {
-    if (!url) return null;
-    return url.replace(/!thumb$/i, "").split("?")[0];
-}
-
-function normalizeListingUrl(href) {
-    if (!href) return null;
-    const trimmed = href.trim();
-    if (!trimmed) return null;
-
-    if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
-        return trimmed.split("?")[0];
-    }
-
-    return `${KALEOZ_BASE}${trimmed.startsWith("/") ? trimmed : `/${trimmed}`}`.split(
-        "?"
-    )[0];
-}
-
-function extractListingUrl(item) {
-    const linkNode =
-        item.querySelector("a.itn") ??
-        item.querySelector('a[href*="/buy/"]') ??
-        item.querySelector("a[href]");
-
-    return normalizeListingUrl(linkNode?.getAttribute("href"));
-}
-
-function extractData(html, gameId = DEFAULT_GAME_ID) {
-    const document = parseHtml(html);
-    const productList = document.querySelector("#product_list");
-
-    let items = [];
-
-    if (productList) {
-        productList.querySelectorAll("li").forEach(item => {
-            const itemNameNode = item.querySelector(".item_name");
-            const priceNode = item.querySelector(".price b");
-            const imageNode = item.querySelector("img.ItemPic");
-
-            if (itemNameNode && priceNode) {
-                const rawTitle = itemNameNode.textContent.trim();
-                let price = priceNode.textContent.replace(/[€$S]/g, "").trim();
-                let diamonds = extractQuantity(rawTitle, gameId);
-                let pricePerDiamond = "N/A";
-
-                const listedPrice = parseFloat(price);
-                if (Number.isNaN(listedPrice)) return;
-
-                const pricing = calculateCheckoutPrice(listedPrice);
-                if (!pricing) return;
-                price = pricing.price;
-
-                // The count is the listing's own. A price that looks too high for it stays too high: Kaleoz sells
-                // KarirGaming's "86 Diamond" at €11.26 as 86 diamonds, not 860.
-                if (diamonds !== "N/A" && diamonds !== "0") {
-                    pricePerDiamond = (parseFloat(price) / parseFloat(diamonds)).toFixed(6);
-                }
-
-                const cleanedTitle = cleanTitle(rawTitle, gameId);
-                const includeItem = shouldApplyMlFilters(gameId)
-                    ? isGlobalListing(cleanedTitle)
-                    : true;
-
-                if (includeItem) {
-                    items.push({
-                        itemName: cleanedTitle,
-                        imageUrl: normalizeKaleozImage(imageNode?.getAttribute("data-original")),
-                        listingUrl: extractListingUrl(item),
-                        listedPrice: pricing.listedPrice,
-                        serviceFee: pricing.serviceFee,
-                        price,
-                        diamonds,
-                        pricePerDiamond
-                    });
-                }
-            }
-        });
-    } else {
-        console.log("No product list found on the page.");
-    }
-
-    return items;
-}
-
-const listingUrlEnricher = createListingUrlEnricher({
-    loadSellerContext,
-    fetchFilteredStorePage,
-    extractData
-});
-
 const scrapeJobs = createScrapeJobRunner({
     db,
-    loadSellerContext,
-    fetchFilteredStorePage,
-    extractData
+    loadSellerContext: kaleoz.loadSellerContext,
+    scrapeListing: kaleoz.scrapeListing
 });
 
 function jobError(res, error) {
@@ -498,14 +120,8 @@ app.post("/api/scrape-jobs/:id/stop", async (req, res) => {
     }
 });
 
-async function getEnrichedSnapshot(snapshotId, { enrich = true } = {}) {
-    const snapshot = await db.getSnapshot(snapshotId);
-    if (!snapshot) return null;
-    if (!enrich) return snapshot;
-
-    return listingUrlEnricher.enrichSnapshot(snapshot, {
-        patchDb: db.updateSnapshotItems
-    });
+async function getEnrichedSnapshot(snapshotId) {
+    return db.getSnapshot(snapshotId);
 }
 
 app.get("/api/sellers", async (req, res) => {
@@ -526,8 +142,7 @@ app.post("/api/sellers", async (req, res) => {
     try {
         let sellerName = name;
         if (!sellerName) {
-            const { html } = await fetchSellerPageHtml(sellerId);
-            sellerName = parseSellerName(html, sellerId);
+            ({ sellerName } = await kaleoz.fetchSellerInfo(sellerId));
         }
 
         const seller = await db.addSeller(String(sellerId), sellerName);
@@ -598,7 +213,7 @@ app.get("/api/sellers/:sellerId/snapshots/latest", async (req, res) => {
     try {
         const latest = await db.getLatestSnapshotSummary(req.params.sellerId, req.query.gameId);
         if (!latest) return res.status(404).json({ error: "No scrapes yet" });
-        const snapshot = await getEnrichedSnapshot(latest.id, { enrich: res.locals.isAdmin });
+        const snapshot = await getEnrichedSnapshot(latest.id);
         if (!snapshot) return res.status(404).json({ error: "No scrapes yet" });
         res.json({
             id: snapshot.id,
@@ -616,9 +231,7 @@ app.get("/api/sellers/:sellerId/snapshots/latest", async (req, res) => {
 
 app.get("/api/snapshots/:snapshotId", async (req, res) => {
     try {
-        const snapshot = await getEnrichedSnapshot(Number(req.params.snapshotId), {
-            enrich: res.locals.isAdmin
-        });
+        const snapshot = await getEnrichedSnapshot(Number(req.params.snapshotId));
 
         if (!snapshot) {
             return res.status(404).json({ error: "Snapshot not found" });
@@ -706,7 +319,7 @@ app.get("/api/compare/cross", async (req, res) => {
 
         for (const entry of selected) {
             const snapshotId = snapshotMap[entry.sellerId] ?? entry.snapshotId;
-            const snapshot = await getEnrichedSnapshot(snapshotId, { enrich: res.locals.isAdmin });
+            const snapshot = await getEnrichedSnapshot(snapshotId);
             if (!snapshot) continue;
 
             sellerSnapshots.push({
@@ -919,10 +532,5 @@ if (require.main === module) {
 module.exports = {
     app,
     getEnrichedSnapshot,
-    listingUrlEnricher,
-    scrapeJobs,
-    loadSellerContext,
-    fetchFilteredStorePage,
-    extractData,
-    extractQuantity
+    scrapeJobs
 };

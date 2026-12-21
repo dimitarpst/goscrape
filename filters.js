@@ -12,7 +12,14 @@ const REGIONAL_ONLY_PATTERNS = [
     /\bSINGAPORE\b/i,
     /\bPHILIPPINES?\b/i,
     /\bVIETNAM\b/i,
-    /\bRUSSIA(N)?\b/i
+    /\bRUSSIA(N)?\b/i,
+    // Kaleoz's other Top Up regions, and countries sellers name in their titles (December 2026 redesign).
+    /\bTHAILAND\b/i,
+    /\bUNITED\s+STATES\b|\bAMERICA\b|\bUSA\b/i,
+    /\bBRA[SZ]IL\b/i,
+    /\bTURKEY\b/i,
+    /\bMYANMAR\b/i,
+    /\bCAMBODIA\b/i
 ];
 
 function isMobileLegendsGame(gameId) {
@@ -33,11 +40,22 @@ function isGlobalListing(itemName) {
     if (upper.includes("(GL)")) return true;
     if (/\bNO\s+INDONESIA\b/.test(upper)) return true;
     if (/\bNO\s+MALAYSIA\b/.test(upper)) return true;
+    if (/\bNOT\s+SUPPORT/.test(upper)) return true;
+    if (/\bALL\s+REGIONS?\b/.test(upper)) return true;
     return !REGIONAL_ONLY_PATTERNS.some((pattern) => pattern.test(itemName));
 }
 
+/**
+ * Whether an offer works on a global account. Scrapes since Kaleoz's December 2026 redesign record each pack's region
+ * ("Global", "Global 2", "Indonesia", …: ./kaleoz.js); older ones only have the listing's name to go by.
+ */
+function isGlobalItem(item) {
+    if (item?.region) return /^global\b/i.test(item.region);
+    return isGlobalListing(String(item?.itemName ?? ""));
+}
+
 function filterGlobalItems(items) {
-    return items.filter((item) => isGlobalListing(item.itemName));
+    return items.filter(isGlobalItem);
 }
 
 function filterMlDiamondCap(items, maxDiamonds = ML_DEFAULT_MAX_DIAMONDS) {
@@ -53,9 +71,11 @@ function filterMlDiamondCap(items, maxDiamonds = ML_DEFAULT_MAX_DIAMONDS) {
  * "FIRST TOP UP". They ride on the game's first top-up bonus, which each account gets once per tier (Mobile Legends:
  * 50, 150, 250 and 500), so one seller's "500 + 500" and another's "565 (500+65) 1x" use up the same thing. The tier
  * is the key a person marks as used, and every one-time offer on it then stays hidden from them.
+ * Not one-time: a regular pack that only mentions the bonus, like "50 + 5 Diamonds (First Recharge Bonus: +50)",
+ * which can be bought again and again; the game adds the bonus on the account's first purchase of that tier.
  */
 const ONE_TIME_PATTERN =
-    /\blimit(?:ed)?\s*(?:to\s*)?1\b|\b1\s*times?\b|\bonly\s*once\b|\bonce\b|\b1\s*x\b|\bfirst\s*(?:top[\s-]*up|recharge|purchase)\b|\bone[\s-]*time\b/i;
+    /\blimit(?:ed)?\s*(?:to\s*)?1\b|\b1\s*times?\b|\bonly\s*once\b|\bonce\b|\b1\s*x\b|\bfirst\s*(?:top[\s-]*up|recharge|purchase)\b(?!\s*bonus)|\bone[\s-]*time\b/i;
 // Mobile Legends' first top-up packs listed by their total alone ("165 Diamonds (ONLY ONCE)" is 150 + 15).
 const ML_FIRST_TOP_UP_TOTALS = { 55: 50, 165: 150, 275: 250, 565: 500 };
 
@@ -111,6 +131,8 @@ module.exports = {
     oneTimeTier,
     tagOneTimeItems,
     withoutUsedOneTime,
+    isGlobalListing,
+    isGlobalItem,
     filterGlobalItems,
     filterMlDiamondCap,
     ML_DEFAULT_MAX_DIAMONDS

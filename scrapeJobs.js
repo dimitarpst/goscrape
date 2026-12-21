@@ -1,7 +1,11 @@
 // Server-side scrapes. The website and the MCP connector both create a job row;
 // this runner takes queued jobs one at a time, scrapes seller by seller and
-// page by page, writes live progress to the row, and saves a snapshot per
-// seller. Nothing depends on a browser tab staying open.
+// listing by listing (./kaleoz.js), writes live progress to the row, and saves
+// a snapshot per seller. Nothing depends on a browser tab staying open.
+//
+// The progress keeps its page names (pagesDone, page, totalPages) for the
+// website and the connector; since Kaleoz's December 2026 redesign each
+// "page" is one of the seller's listings.
 
 const GAME_NAMES = {
     "130": "Mobile Legends: Bang Bang",
@@ -36,20 +40,20 @@ function initialProgress(sellerIds, names) {
     };
 }
 
-async function withRetry(task, attempts = 2) {
+async function withRetry(task, attempts = 3, waitMs = 800) {
     let lastError;
     for (let attempt = 1; attempt <= attempts; attempt++) {
         try {
             return await task();
         } catch (error) {
             lastError = error;
-            if (attempt < attempts) await new Promise((resolve) => setTimeout(resolve, 800));
+            if (attempt < attempts) await new Promise((resolve) => setTimeout(resolve, waitMs * attempt));
         }
     }
     throw lastError;
 }
 
-function createScrapeJobRunner({ db, loadSellerContext, fetchFilteredStorePage, extractData, log = console }) {
+function createScrapeJobRunner({ db, loadSellerContext, scrapeListing, log = console, retryWaitMs = 800 }) {
     let draining = null;
     let timer = null;
     let currentJobId = null;
@@ -148,6 +152,15 @@ function createScrapeJobRunner({ db, loadSellerContext, fetchFilteredStorePage, 
         }
     }
 
+    /** Whether the seller's latest snapshot for the game has any offers. */
+    async function hadOffers(sellerId, gameId) {
+        if (!db.getLatestSnapshotSummary || !db.getSnapshot) return false;
+        const latest = await db.getLatestSnapshotSummary(sellerId, gameId);
+        if (!latest) return false;
+        const snapshot = await db.getSnapshot(latest.id);
+        return (snapshot?.items?.length ?? 0) > 0;
+    }
+
     async function runJob(job) {
         const progress = job.progress?.sellers
             ? structuredClone(job.progress)
@@ -177,7 +190,7 @@ function createScrapeJobRunner({ db, loadSellerContext, fetchFilteredStorePage, 
         await Promise.all(
             pending.map(async (entry) => {
                 try {
-                    const context = await withRetry(() => loadSellerContext(entry.sellerId, gameId));
+                    const context = await withRetry(() => loadSellerContext(entry.sellerId, gameId), 3, retryWaitMs);
                     contexts.set(entry.sellerId, context);
                     entry.totalPages = context.totalPages;
                     if (context.sellerName && entry.name.startsWith("Seller ")) entry.name = context.sellerName;
@@ -205,12 +218,12 @@ function createScrapeJobRunner({ db, loadSellerContext, fetchFilteredStorePage, 
             const items = [];
             try {
                 for (let page = 1; page <= context.totalPages; page++) {
-                    const [html, halt] = await Promise.all([
-                        withRetry(() => fetchFilteredStorePage(entry.sellerId, gameId, page, context.cookies)),
+                    const [found, halt] = await Promise.all([
+                        withRetry(() => scrapeListing(context, page - 1, gameId), 3, retryWaitMs),
                         isStopped()
                     ]);
                     if (halt) break;
-                    items.push(...extractData(html, gameId));
+                    items.push(...found);
                     entry.page = page;
                     entry.items = items.length;
                     progress.pagesDone += 1;
@@ -220,8 +233,14 @@ function createScrapeJobRunner({ db, loadSellerContext, fetchFilteredStorePage, 
                 if (stopped) {
                     entry.status = "stopped";
                 } else if (items.length === 0) {
-                    // The seller doesn't sell this game (or has nothing listed).
+                    // The seller doesn't sell this game (or has nothing listed). If they sold it before, an empty
+                    // snapshot takes over as their latest, so their old offers (and dead links) stop showing as
+                    // current; a seller who never sold it gets none.
                     entry.status = "empty";
+                    if (await hadOffers(entry.sellerId, gameId)) {
+                        const saved = await db.saveSnapshot(entry.sellerId, [], gameId, GAME_NAMES[gameId] ?? null);
+                        entry.snapshotId = saved.id;
+                    }
                 } else {
                     entry.status = "saving";
                     await write(true);
@@ -230,8 +249,8 @@ function createScrapeJobRunner({ db, loadSellerContext, fetchFilteredStorePage, 
                     entry.status = "done";
                 }
             } catch (error) {
-                // A page that fails twice fails the seller: a snapshot with
-                // missing pages would show packs as gone when they aren't.
+                // A listing that fails three times fails the seller: a snapshot
+                // with missing listings would show packs as gone when they aren't.
                 entry.status = "failed";
                 entry.error = error.message;
                 progress.pagesDone += Math.max(0, (context?.totalPages ?? 0) - entry.page);

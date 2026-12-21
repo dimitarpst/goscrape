@@ -31,9 +31,16 @@ export interface DiamondItem {
   price: string
   diamonds: string
   pricePerDiamond: string
-  page: number
+  page?: number
   /** Set on an offer that works once per game account: the first top-up tier it uses up. */
   oneTimeTier?: number
+  /** Scrapes since Kaleoz's December 2026 redesign: the pack's region ("Global", "Global 2", "Indonesia", …). */
+  region?: string | null
+  /** Scrapes since December 2026: a seller's Top Up page for one region, or one of their Game Offers listings. */
+  source?: "topup" | "offer"
+  itemId?: string
+  listingTitle?: string
+  stock?: number | null
 }
 
 export interface ComparisonRow {
@@ -63,7 +70,7 @@ export interface CrossSellerListing {
   listingUrl: string | null
   snapshotId: number
   snapshotLabel: string
-  page: number
+  page?: number
   /** Works once per game account: the first top-up tier it uses up. */
   oneTimeTier?: number | null
 }
