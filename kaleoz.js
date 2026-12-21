@@ -319,8 +319,13 @@ function extractDiamonds(title) {
         .replace(/\(?\s*first\s*(?:recharge|top\s*-?\s*up)\s*bonus\s*:?\s*\+?\s*\d+\s*\)?/gi, " ")
         .replace(/\blimit(?:ed)?\s*(?:to\s*)?\d+\s*times?(?:\s*\/\s*\w+)?/gi, " ");
 
-    // "253 + 25 Bonus Diamonds", "500 + 65=565 Diamonds", "78 + 8 Diamonds".
     const num = "(\\d{1,3}(?:,\\d{3})+|\\d+)";
+
+    // "1860+335 (2195) Diamonds": the total is written out.
+    const withTotal = title.match(new RegExp(`${num}\\s*\\+\\s*${num}\\s*\\(\\s*${num}\\s*\\)\\s*(?:diamonds?|daimonds?|crystals?)`, "i"));
+    if (withTotal) return withTotal[3].replace(/,/g, "");
+
+    // "253 + 25 Bonus Diamonds", "500 + 65=565 Diamonds", "78 + 8 Diamonds".
     const bonusMatch = title.match(
         new RegExp(`${num}\\s*\\+\\s*${num}\\s*(?:=\\s*\\d[\\d,]*\\s*)?(?:bonus\\s*)?(?:diamonds?|daimonds?|crystals?)`, "i")
     );

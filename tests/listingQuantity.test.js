@@ -57,7 +57,9 @@ test("pack names from Kaleoz's redesigned pages count their bonus and skip purch
         ["Twilight Pass", "N/A"],
         ["Starlight Membership", "N/A"],
         ["Weekly Diamond Pass Brazil", "220"],
-        ["Weekly diamonds Pass (2x)+ 56 Diamonds", "496"]
+        ["Weekly diamonds Pass (2x)+ 56 Diamonds", "496"],
+        ["1860+335 (2195) Diamonds", "2195"],
+        ["86 (78+8) DIAMONDS GLOBAL", "86"]
     ];
     for (const [name, diamonds] of cases) assert.equal(extractQuantity(name, ML), diamonds, name);
     assert.equal(extractQuantity("(Android) 28 Rainbow Cards", "525"), "28");
