@@ -1,9 +1,9 @@
-// A seller's store name from their Kaleoz page, the way server.js's parseSellerName reads it: `.seller_info .name`,
-// else the page title before "｜". Read with the Workers HTML stream parser (HTMLRewriter), so nothing is buffered.
+// A seller's name from their Kaleoz store page, the way ../../kaleoz.js reads it: the page title before "|"
+// (since the December 2026 redesign), else the old `.seller_info .name`. Read with the Workers HTML stream parser (HTMLRewriter), so nothing is buffered.
 import { storeUrl } from "./tools.ts";
 
 // The same browser string the website's scraper sends.
-const USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/58.0.3029.110 Safari/537.3";
+const USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
 
@@ -46,7 +46,7 @@ async function firstTexts(response: Response, selectors: string[]): Promise<stri
 export async function parseSellerName(html: string | Response): Promise<string | null> {
   const response = typeof html === "string" ? new Response(html, { headers: { "content-type": "text/html" } }) : html;
   const [name, title] = await firstTexts(response, [".seller_info .name", "title"]);
-  return name || title.split("｜")[0]?.trim() || null;
+  return title.split(/[|｜]/)[0]?.trim() || name || null;
 }
 
 export async function fetchSellerName(sellerId: string): Promise<string | null> {

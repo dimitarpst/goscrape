@@ -3,10 +3,15 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "build:ui": "node scripts/build-ui.mjs",
+    "predev": "npm run build:ui",
     "dev": "wrangler dev --port 8790",
+    "pretypecheck": "npm run build:ui",
     "typecheck": "tsc --noEmit && tsc --noEmit -p test",
+    "pretest": "npm run build:ui",
     "test": "node --test \"test/*.test.ts\"",
     "smoke": "node test/smoke.mjs",
+    "predeploy": "npm run build:ui",
     "deploy": "wrangler deploy"
   },
   "dependencies": {

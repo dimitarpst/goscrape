@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { initialProgress } from "../../scrapeJobs.js";
 import { createData } from "../src/data.ts";
-import { createTools, storeUrl, ToolError, withoutImages } from "../src/tools.ts";
+import { createTools, offerName, storeUrl, ToolError, withoutImages } from "../src/tools.ts";
 import { ELITE, INBLACK, seed, THIRD } from "./fixtures.ts";
 import { fakeSupabase } from "./fakeSupabase.ts";
 
@@ -91,6 +91,14 @@ test("get_snapshot: best € per diamond first, the latest by label when only a 
   await assert.rejects(tools.get_snapshot({ snapshotId: 999 }), ToolError);
   await assert.rejects(tools.get_snapshot({ sellerId: THIRD }), /no Mobile Legends: Bang Bang snapshots/);
   await assert.rejects(tools.get_snapshot({}), /Pass snapshotId/);
+
+  // Country-only offers stay out unless asked for.
+  assert.ok(!byId.topDeals.some((d) => /INDONESIA ONLY/.test(d.itemName)));
+  assert.equal(byId.hiddenRegional, 1);
+  assert.match(byId.notes!.join(" "), /includeRegional/);
+  const all = await tools.get_snapshot({ snapshotId: 2, topDeals: 30, includeRegional: true });
+  assert.ok(all.topDeals.some((d) => /INDONESIA ONLY/.test(d.itemName)));
+  assert.equal("hiddenRegional" in all, false);
 });
 
 test("compare_snapshots: then and now per pack, the change in € per diamond, new packs", async () => {
@@ -117,9 +125,15 @@ test("best_value: cheapest overall and per pack across sellers, with the website
   const result = await tools.best_value({});
   assert.ok("perPack" in result);
   assert.deepEqual(result.sellers.map((s) => s.sellerId), [ELITE, INBLACK]);
-  assert.equal(result.bestOverall?.quantity, 220);
-  assert.equal(result.bestOverall?.onlyThisSeller, true);
+  // The Weekly Diamond Pass has the best € per diamond, but its diamonds come over 7 days: it's listed apart.
+  assert.deepEqual([result.bestOverall?.quantity, result.bestOverall?.seller], [514, "Elitedias"]);
+  assert.equal(result.bestOverall, result.topDeals[0]);
+  assert.ok(result.topDeals.every((d) => !("weeklyPass" in d)), "no pass among the top deals");
+  assert.deepEqual(result.weeklyPasses.map((p) => [p.seller, p.quantity, p.weeklyPass]), [["Elitedias", 220, true]]);
+  assert.match(result.notes!.join(" "), /arrive over 7 days/);
+  assert.equal(result.perPack.find((p) => p.quantity === 220)!.best.weeklyPass, true);
   assert.deepEqual(result.perPack.map((p) => p.quantity), [11, 56, 86, 172, 220, 257, 514], "no regional listing, nothing over 2000");
+  assert.deepEqual(result.bundles, []);
   const eleven = result.perPack.find((p) => p.quantity === 11)!;
   assert.equal(eleven.best.seller, "InblackmTH");
   assert.equal(eleven.others[0].seller, "Elitedias");
@@ -132,6 +146,52 @@ test("best_value: cheapest overall and per pack across sellers, with the website
   assert.equal(unfiltered.perPack.find((p) => p.quantity === 86)!.best.itemName, "Mobile Legends 86 Diamonds INDONESIA ONLY");
   const none = await tools.best_value({ sellerIds: [THIRD] });
   assert.deepEqual(["message" in none, none.missing], [true, [THIRD]]);
+});
+
+test("offerName: one name for a bundle however a seller words it (real Kaleoz names, 17 Nov 2026)", () => {
+  for (const [name, expected] of [
+    ["Weekly Elite Bundle Mobile Legend - Global (NO MY,SG,PH,ID)", "Weekly Elite Bundle"],
+    ["WEEKLY ELITE BUNDLE MOBILE LEGEND", "Weekly Elite Bundle"],
+    ["Weekly Elite Bundle -SERVER", "Weekly Elite Bundle"],
+    ["Monthly Epic Bundle Mobile Legend - Global (NO MY,SG,PH,ID)", "Monthly Epic Bundle"],
+    ["MONTHLY EPIC BUNDLE MOBILE LEGEND", "Monthly Epic Bundle"],
+    ["Super Value Pass - Mobile Legend - Global", "Super Value Pass"],
+    ["5 RAINBOW CARDS (RC) PUNISHING GRAY RAVEN (ALL SERVER GLOBAL) OPEN 24 HOURS!!", "5 Rainbow Cards Punishing Gray Raven"],
+  ]) {
+    assert.equal(offerName(name), expected, name);
+  }
+});
+
+test("best_value: bundles without a diamond count are matched across sellers by name and compared by price", async () => {
+  const tables = seed();
+  const bundle = (itemName: string, price: string) => ({
+    itemName,
+    listingUrl: `https://www.kaleoz.com/item/${encodeURIComponent(itemName)}`,
+    price,
+    diamonds: "N/A",
+    pricePerDiamond: "N/A",
+    page: 1,
+  });
+  const elite = tables.snapshots.find((s) => s.id === 2)!;
+  const inblack = tables.snapshots.find((s) => s.id === 4)!;
+  elite.items_json = [...elite.items_json, bundle("Weekly Elite Bundle Mobile Legend - Global (NO MY,SG,PH,ID)", "1.05")] as typeof elite.items_json;
+  inblack.items_json = [
+    ...inblack.items_json,
+    bundle("WEEKLY ELITE BUNDLE MOBILE LEGEND", "0.95"),
+    bundle("Monthly Epic Bundle -SERVER", "4.40"),
+  ] as typeof inblack.items_json;
+  const { tools } = setup(tables);
+  const result = await tools.best_value({});
+  assert.ok("bundles" in result);
+  assert.deepEqual(
+    result.bundles.map((b) => [b.name, b.sellerCount, b.best.seller, b.best.price, b.others.map((o) => [o.seller, o.price])]),
+    [
+      ["Monthly Epic Bundle", 1, "InblackmTH", 4.4, []],
+      ["Weekly Elite Bundle", 2, "InblackmTH", 0.95, [["Elitedias", 1.05]]],
+    ],
+  );
+  assert.ok(result.perPack.every((p) => typeof p.quantity === "number"), "no bundle key in place of a pack size");
+  assert.ok(result.topDeals.every((d) => typeof d.quantity === "number"));
 });
 
 test("compare_purchase_options: the website's calculation, with a link on every pack", async () => {
@@ -246,7 +306,7 @@ test("scrape: queues a job like the website's start(), with initialProgress, and
   assert.deepEqual(row.seller_ids, [ELITE, INBLACK, THIRD]);
   assert.deepEqual(row.progress, initialProgress([ELITE, INBLACK, THIRD], new Map([[ELITE, "Elitedias"], [INBLACK, "InblackmTH"], [THIRD, "Third"]])));
   assert.deepEqual(wakes, ["wake"]);
-  assert.match(started.expected, /2 minutes/);
+  assert.match(started.expected, /About a minute/);
   assert.match(started.next, new RegExp(`jobId ${started.jobId}`));
 
   // One job at a time: asking again joins it, and creates nothing.
@@ -318,7 +378,7 @@ test("add_seller: the store's name from Kaleoz, a given name, or a fallback", as
   const kept = await tools.add_seller({ sellerId: ELITE });
   assert.deepEqual([kept.added, kept.seller.name, kept.nameFrom], [false, "Elitedias", "unchanged"], "a failed lookup doesn't rename a seller");
   assert.equal(fake.tables.sellers.length, 5);
-  await assert.rejects(tools.add_seller({ sellerId: "https://www.kaleoz.com/seller/stores?seller_id=1" }), /is a number/);
+  await assert.rejects(tools.add_seller({ sellerId: "https://www.kaleoz.com/seller/1" }), /is a number/);
 });
 
 test("remove_seller and delete_snapshot", async () => {

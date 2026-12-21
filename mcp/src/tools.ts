@@ -9,7 +9,7 @@ import {
   flattenCrossSellerListings,
   sortByPpd,
 } from "../../comparison.js";
-import { isWeeklyDiamondPass, ML_DEFAULT_MAX_DIAMONDS, oneTimeTier, prepareItemsForCompare, tagOneTimeItems, withoutUsedOneTime } from "../../filters.js";
+import { filterGlobalItems, isWeeklyDiamondPass, ML_DEFAULT_MAX_DIAMONDS, oneTimeTier, prepareItemsForCompare, tagOneTimeItems, withoutUsedOneTime } from "../../filters.js";
 import { comparePurchaseOptions } from "../../purchaseCalc.js";
 import { GAME_NAMES, initialProgress } from "../../scrapeJobs.js";
 import type { Data, Item, JobSellerProgress, ScrapeJob, Snapshot, SnapshotSummary, UsedOffer } from "./data.ts";
@@ -39,7 +39,7 @@ const UNITS: Record<string, string> = { "130": "diamonds", "525": "rainbow cards
 const KALEOZ = "https://www.kaleoz.com";
 const QUEUED_WAKE_MS = 90_000;
 
-export const storeUrl = (sellerId: string) => `${KALEOZ}/seller/stores?seller_id=${encodeURIComponent(sellerId)}`;
+export const storeUrl = (sellerId: string) => `${KALEOZ}/seller/${encodeURIComponent(sellerId)}`;
 
 function gameInfo(gameId: string, gameName?: string | null) {
   return { gameId, gameName: gameName ?? GAMES[gameId] ?? null, unit: UNITS[gameId] ?? "units" };
@@ -66,14 +66,29 @@ function idsOf(values?: SellerArg[]): string[] | undefined {
   return [...new Set(values.map(idOf).filter(Boolean))];
 }
 
-/** Every offer gets a link: its own listing, or the seller's store page when the scrape didn't catch one. */
+/**
+ * Every offer gets a link: its own pack, or the seller's store page when the scrape didn't catch one. Links from before
+ * Kaleoz's December 2026 redesign (/buy/<game>/<id>) only land on the game's category page now, so they count as none.
+ */
 function link(listingUrl: string | null | undefined, sellerId: string) {
-  return listingUrl ? { listingUrl } : { listingUrl: storeUrl(sellerId), linkIsStorePage: true as const };
+  return listingUrl && !/kaleoz\.com\/buy\//.test(listingUrl)
+    ? { listingUrl }
+    : { listingUrl: storeUrl(sellerId), linkIsStorePage: true as const };
+}
+
+/** The pack's region (Mobile Legends scrapes since December 2026): "Global", "Global 2", "Indonesia", … */
+function regionOf(item: { region?: string | null }) {
+  return item.region ? { region: item.region } : {};
 }
 
 /** Marks an offer that works once per game account, with the first top-up tier it uses up. */
 function oneTime(tier: number | null | undefined) {
   return tier ? { oneTimePerAccount: true as const, oneTimeTier: tier } : {};
+}
+
+/** Marks a Weekly Diamond Pass: counted as 220 diamonds, but they arrive over 7 days. */
+function weekly(item: { itemName: string }) {
+  return isWeeklyPass(item) ? { weeklyPass: true as const } : {};
 }
 
 function itemOffer(item: Item, sellerId: string) {
@@ -83,6 +98,8 @@ function itemOffer(item: Item, sellerId: string) {
     price: money(item.price),
     listedPrice: money(item.listedPrice),
     pricePerDiamond: perUnit(item.pricePerDiamond),
+    ...regionOf(item),
+    ...weekly(item),
     ...oneTime(item.oneTimeTier),
     ...link(item.listingUrl, sellerId),
   };
@@ -95,6 +112,54 @@ function usedNote(used: UsedOffer[]): string[] {
 }
 
 const isWeeklyPass = (item: { itemName: string }) => isWeeklyDiamondPass(item.itemName);
+
+const WEEKLY_PASS_NOTE =
+  "Weekly Diamond Passes are listed apart in weeklyPasses (and marked weeklyPass): each is counted as 220 diamonds, but they arrive over 7 days (80 at once, then 20 a day). bestOverall and topDeals are packs that arrive at once.";
+
+/**
+ * One name for an offer without a diamond count, however each seller words it, without the game, region or server:
+ * "Weekly Elite Bundle Mobile Legend - Global (NO MY,SG,PH,ID)", "WEEKLY ELITE BUNDLE MOBILE LEGEND" and
+ * "Weekly Elite Bundle -SERVER" are all "Weekly Elite Bundle".
+ */
+export function offerName(itemName: string): string {
+  const words = itemName
+    .replace(/\([^)]*\)|\[[^\]]*\]/g, " ")
+    .replace(/\b(?:mobile\s*legends?(?:\s*:?\s*bang\s*bang)?|mlbb|global|gl|server|uid|open\s*24\s*hours?)\b/gi, " ")
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean)
+    // Shouted words are set in title case; short ones (RC, VIP) stay as written.
+    .map((w) => (w.length > 3 && w === w.toUpperCase() ? w[0] + w.slice(1).toLowerCase() : w));
+  return words.length ? words.join(" ") : itemName.trim();
+}
+
+/** Offers without a diamond count (bundles), matched across sellers by offerName and compared by price. */
+function bundlesOf(rows: CrossRow[], names: Map<string, string>) {
+  const groups = new Map<string, { name: string; bySeller: Map<string, CrossListing> }>();
+  for (const row of rows) {
+    for (const [sellerId, listing] of Object.entries(row.bySeller)) {
+      if (!listing) continue;
+      const name = offerName(listing.itemName);
+      const group = groups.get(name.toLowerCase()) ?? { name, bySeller: new Map<string, CrossListing>() };
+      groups.set(name.toLowerCase(), group);
+      const held = group.bySeller.get(sellerId);
+      if (!held || (money(listing.price) ?? Infinity) < (money(held.price) ?? Infinity)) group.bySeller.set(sellerId, listing);
+    }
+  }
+  return [...groups.values()]
+    .map(({ name, bySeller }) => {
+      const offers = [...bySeller]
+        .map(([sellerId, listing]) => ({
+          seller: names.get(sellerId) ?? sellerId,
+          sellerId,
+          itemName: listing.itemName,
+          price: money(listing.price),
+          ...link(listing.listingUrl, sellerId),
+        }))
+        .sort((a, b) => (a.price ?? Infinity) - (b.price ?? Infinity));
+      return { name, sellerCount: offers.length, best: offers[0], others: offers.slice(1) };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
 
 /** Pictures mean nothing to the model; links do. Removes every imageUrl, however deep. */
 export function withoutImages<T>(value: T): T {
@@ -394,7 +459,7 @@ export function createTools(deps: ToolDeps) {
       };
     },
 
-    async get_snapshot(args: { snapshotId?: number; sellerId?: SellerArg; gameId?: GameId; topDeals?: number }) {
+    async get_snapshot(args: { snapshotId?: number; sellerId?: SellerArg; gameId?: GameId; topDeals?: number; includeRegional?: boolean }) {
       let snapshot: Snapshot | null = null;
       if (args.snapshotId !== undefined) {
         snapshot = await data.getSnapshot(args.snapshotId);
@@ -411,8 +476,17 @@ export function createTools(deps: ToolDeps) {
       }
       const [seller, used] = await Promise.all([data.getSeller(snapshot.sellerId), data.listUsedOffers(deps.email ?? null, snapshot.gameId)]);
       const top = clamp(args.topDeals, 1, 30, 15);
-      const items = tagOneTimeItems(withoutUsedOneTime(snapshot.items, snapshot.gameId, used.map((u) => u.tier)), snapshot.gameId) as Item[];
-      const hiddenUsed = snapshot.items.length - items.length;
+      const unused = withoutUsedOneTime(snapshot.items, snapshot.gameId, used.map((u) => u.tier)) as Item[];
+      const hiddenUsed = snapshot.items.length - unused.length;
+      // Country-only offers (Indonesia, United States, …) are most of some sellers' listings since Kaleoz's redesign.
+      const regionalLeftOut = snapshot.gameId === "130" && !args.includeRegional;
+      const shown = regionalLeftOut ? (filterGlobalItems(unused) as Item[]) : unused;
+      const items = tagOneTimeItems(shown, snapshot.gameId) as Item[];
+      const regionalHidden = unused.length - shown.length;
+      const notes = [
+        ...(regionalHidden > 0 ? [`${regionalHidden} offers for one country's accounts are left out; pass includeRegional: true to see them.`] : []),
+        ...(hiddenUsed > 0 ? usedNote(used) : []),
+      ];
       return {
         snapshotId: snapshot.id,
         seller: seller?.name ?? null,
@@ -422,7 +496,9 @@ export function createTools(deps: ToolDeps) {
         createdAt: snapshot.createdAt,
         itemCount: snapshot.items.length,
         topDeals: (sortByPpd(items) as Item[]).slice(0, top).map((item) => itemOffer(item, snapshot.sellerId)),
-        ...(hiddenUsed > 0 ? { hiddenUsedOneTime: hiddenUsed, notes: usedNote(used) } : {}),
+        ...(hiddenUsed > 0 ? { hiddenUsedOneTime: hiddenUsed } : {}),
+        ...(regionalHidden > 0 ? { hiddenRegional: regionalHidden } : {}),
+        ...(notes.length ? { notes } : {}),
         appUrl: site(`/seller/${encodeURIComponent(snapshot.sellerId)}?gameId=${snapshot.gameId}&snapshot=${snapshot.id}`),
       };
     },
@@ -502,15 +578,20 @@ export function createTools(deps: ToolDeps) {
         quantity: whole(listing.quantity),
         price: money(listing.price),
         pricePerDiamond: perUnit(listing.pricePerUnit),
+        ...weekly(listing),
         ...oneTime(listing.oneTimeTier),
         ...link(listing.listingUrl, sellerId),
       });
       const byPpd = (a: { pricePerDiamond: number | null }, b: { pricePerDiamond: number | null }) => (a.pricePerDiamond ?? Infinity) - (b.pricePerDiamond ?? Infinity);
       const top = clamp(args.top, 1, 30, 10);
-      const topDeals = (flattenCrossSellerListings(rows, sellerSnapshots) as FlatListing[])
-        .slice(0, top)
+      // Packs with a diamond count are ranked by € per diamond; the rest (bundles) only by price, among their own kind.
+      const counted = rows.filter((row) => whole(row.quantity) !== null);
+      const deals = (flattenCrossSellerListings(counted, sellerSnapshots) as FlatListing[])
         .map((listing) => ({ ...offer(listing.sellerId, listing), onlyThisSeller: listing.exclusive }));
-      const perPack = [...rows]
+      const topDeals = deals.filter((deal) => !("weeklyPass" in deal)).slice(0, top);
+      const weeklyPasses = deals.filter((deal) => "weeklyPass" in deal).map(({ onlyThisSeller: _only, ...pass }) => pass);
+      const bundles = bundlesOf(rows.filter((row) => whole(row.quantity) === null), names);
+      const perPack = [...counted]
         .sort((a, b) => (whole(a.quantity) ?? Infinity) - (whole(b.quantity) ?? Infinity))
         .map((row) => {
           const offers = Object.entries(row.bySeller)
@@ -525,11 +606,14 @@ export function createTools(deps: ToolDeps) {
             spreadPct: pct(row.spreadPct),
           };
         });
+      const notes = [...(weeklyPasses.length ? [WEEKLY_PASS_NOTE] : []), ...usedNote(used)];
       return {
         ...gameInfo(gameId, sellerSnapshots[0].gameName),
         bestOverall: topDeals[0] ?? null,
         topDeals,
+        weeklyPasses,
         perPack,
+        bundles,
         packsWon: Object.entries(summary.winCounts)
           .map(([sellerId, wins]) => ({ seller: names.get(sellerId) ?? sellerId, sellerId, packsWon: wins }))
           .sort((a, b) => b.packsWon - a.packsWon),
@@ -538,7 +622,7 @@ export function createTools(deps: ToolDeps) {
         sellers: sellerSnapshots.map((s) => ({ seller: s.sellerName, sellerId: s.sellerId, snapshotId: s.snapshotId, label: s.snapshotLabel, createdAt: s.createdAt, offers: s.items.length })),
         missing,
         filters: { applyMlFilters, maxDiamonds: gameId === "130" ? maxDiamonds : null },
-        ...(used.length ? { notes: usedNote(used) } : {}),
+        ...(notes.length ? { notes } : {}),
         appUrl: marketPage(gameId, sellerSnapshots.map((s) => s.sellerId)),
       };
     },
@@ -686,7 +770,7 @@ export function createTools(deps: ToolDeps) {
         started: true,
         joined: false,
         ...jobView(job),
-        expected: "About 2 minutes in all, including ~35 s for the website server to wake up.",
+        expected: "About a minute in all, including ~35 s for the website server to wake up.",
         next: `Call scrape_status with jobId ${job.id} to follow it; it doesn't need anything else from you.`,
       };
     },
@@ -711,7 +795,7 @@ export function createTools(deps: ToolDeps) {
     async add_seller(args: { sellerId: SellerArg; name?: string }) {
       const sellerId = idOf(args.sellerId);
       if (!/^\d{1,20}$/.test(sellerId)) {
-        throw new ToolError("A Kaleoz seller id is a number: the seller_id in a store link like https://www.kaleoz.com/seller/stores?seller_id=2382356.");
+        throw new ToolError("A Kaleoz seller id is a number: the one in a store link like https://www.kaleoz.com/seller/2382356.");
       }
       const existing = await data.getSeller(sellerId);
       const given = args.name?.trim();

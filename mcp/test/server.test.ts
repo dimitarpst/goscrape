@@ -77,3 +77,29 @@ test("without the scope a write tool can't be called", async () => {
   const result = await endpoint([SCOPES.read])("tools/call", { name: "delete_snapshot", arguments: { snapshotId: 1 } });
   assert.ok(result.error || result.result?.isError);
 });
+
+test("the app: a ui:// page per view, in the MCP Apps type, and each answer tool linked to its view", async () => {
+  const call = endpoint(ALL_SCOPES);
+  const resources = (await call("resources/list")).result.resources as { uri: string; mimeType: string }[];
+  assert.deepEqual(resources.map((r) => r.uri).sort(), ["ui://goscrape/market", "ui://goscrape/overview", "ui://goscrape/plan", "ui://goscrape/scrape", "ui://goscrape/snapshot"]);
+  assert.ok(resources.every((r) => r.mimeType === "text/html;profile=mcp-app"));
+
+  const read = (await call("resources/read", { uri: "ui://goscrape/scrape" })).result.contents[0];
+  assert.equal(read.mimeType, "text/html;profile=mcp-app");
+  assert.match(read.text, /^<!doctype html>/);
+  assert.match(read.text, /data-view="scrape"/);
+  assert.doesNotMatch(read.text, /__(?:VIEW|GO_FONT|ML_ICON|PGR_ICON)__/);
+  assert.deepEqual(read._meta.ui.csp.resourceDomains, ["https://fonts.googleapis.com", "https://fonts.gstatic.com"]);
+
+  const tools = (await call("tools/list")).result.tools as { name: string; _meta?: { ui?: { resourceUri: string } } }[];
+  const views = Object.fromEntries(tools.filter((t) => t._meta?.ui).map((t) => [t.name, t._meta!.ui!.resourceUri]));
+  assert.deepEqual(views, {
+    get_overview: "ui://goscrape/overview",
+    get_snapshot: "ui://goscrape/snapshot",
+    best_value: "ui://goscrape/market",
+    best_for_budget: "ui://goscrape/plan",
+    best_for_target: "ui://goscrape/plan",
+    scrape_status: "ui://goscrape/scrape",
+    scrape: "ui://goscrape/scrape",
+  });
+});

@@ -18,9 +18,15 @@ export interface Item {
   price: string;
   diamonds: string;
   pricePerDiamond: string;
-  page: number;
+  page?: number;
   /** Set by ../filters.js on an offer that works once per game account: the first top-up tier it uses up. */
   oneTimeTier?: number;
+  /** Scrapes since Kaleoz's December 2026 redesign (../../kaleoz.js): the pack's region, where it was listed, its id. */
+  region?: string | null;
+  source?: "topup" | "offer";
+  itemId?: string;
+  listingTitle?: string;
+  stock?: number | null;
 }
 
 export interface Seller {
