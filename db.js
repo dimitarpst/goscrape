@@ -46,7 +46,9 @@ function normalizeItems(items) {
         price: String(item.price),
         diamonds: item.diamonds != null ? String(item.diamonds) : "N/A",
         pricePerDiamond: item.pricePerDiamond != null ? String(item.pricePerDiamond) : "N/A",
-        page: Number(item.page) || 0
+        page: Number(item.page) || 0,
+        // Where the pack works ("Global 2", "Indonesia"); snapshots from before December 2026 have none.
+        ...(item.region ? { region: String(item.region) } : {})
     }));
 }
 

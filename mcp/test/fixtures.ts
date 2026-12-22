@@ -35,6 +35,8 @@ const eliteNew = [
   item("Mobile Legends Weekly Diamond Pass (GL)", 220, "1.50", "1.80"),
   item("Mobile Legends 86 Diamonds INDONESIA ONLY", 86, "1.00", "1.28"),
   item("Mobile Legends 2195 Diamonds (GL)", 2195, "30.00", "31.61"),
+  // Only its region says it's regional: the name alone passes for global.
+  item("Weekly Diamond Pass Indonesia", 220, "1.20", "1.47", { region: "Indonesia" }),
 ];
 
 /** InblackmTH: a legacy snapshot (no listed price: its totals are kept as they are). */

@@ -43,6 +43,9 @@ test("snapshots come out exactly as the website's: items, checkout prices, PGR r
   const elite = (await data.getSnapshot(2))!;
   const eleven = elite.items.find((i) => i.diamonds === "11")!;
   assert.deepEqual([eleven.listedPrice, eleven.price, eleven.pricePerDiamond], ["0.19", "0.43", "0.039091"]);
+  // The region is kept, so a pack for another region's accounts isn't offered as a global one.
+  assert.equal(elite.items.find((i) => i.itemName === "Weekly Diamond Pass Indonesia")!.region, "Indonesia");
+  assert.ok(!("region" in eleven));
   const legacy = (await data.getSnapshot(6))!;
   assert.equal(legacy.gameId, "130");
   assert.equal(legacy.items[0].price, "0.30");

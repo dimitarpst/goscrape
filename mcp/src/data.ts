@@ -153,6 +153,7 @@ export function normalizeItems(items: Row[]): Item[] {
       diamonds: item.diamonds != null ? String(item.diamonds) : "N/A",
       pricePerDiamond: item.pricePerDiamond != null ? String(item.pricePerDiamond) : "N/A",
       page: Number(item.page) || 0,
+      ...(item.region ? { region: String(item.region) } : {}),
     }),
   );
 }

@@ -84,7 +84,7 @@ test("get_snapshot: best € per diamond first, the latest by label when only a 
   assert.equal(byId.topDeals[0].quantity, 220, "the Weekly Diamond Pass, counted as 220, tops it");
   const noLink = byId.topDeals.find((d) => d.itemName === "Mobile Legends 86 Diamonds (GL)")!;
   assert.deepEqual([noLink.listingUrl, "linkIsStorePage" in noLink && noLink.linkIsStorePage], [storeUrl(ELITE), true]);
-  assert.equal(byId.itemCount, 8);
+  assert.equal(byId.itemCount, 9);
   // Snapshot 3 was saved last but scraped first: the label wins, as on the website.
   assert.equal((await tools.get_snapshot({ sellerId: ELITE })).snapshotId, 2);
   assert.equal((await tools.get_snapshot({ sellerId: ELITE, gameId: "525" })).snapshotId, 5);
@@ -93,8 +93,8 @@ test("get_snapshot: best € per diamond first, the latest by label when only a 
   await assert.rejects(tools.get_snapshot({}), /Pass snapshotId/);
 
   // Country-only offers stay out unless asked for.
-  assert.ok(!byId.topDeals.some((d) => /INDONESIA ONLY/.test(d.itemName)));
-  assert.equal(byId.hiddenRegional, 1);
+  assert.ok(!byId.topDeals.some((d) => /INDONESIA/i.test(d.itemName)), "by its name, or by the region saved with it");
+  assert.equal(byId.hiddenRegional, 2);
   assert.match(byId.notes!.join(" "), /includeRegional/);
   const all = await tools.get_snapshot({ snapshotId: 2, topDeals: 30, includeRegional: true });
   assert.ok(all.topDeals.some((d) => /INDONESIA ONLY/.test(d.itemName)));

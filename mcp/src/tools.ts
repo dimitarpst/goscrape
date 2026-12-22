@@ -773,7 +773,7 @@ export function createTools(deps: ToolDeps) {
         started: true,
         joined: false,
         ...jobView(job),
-        expected: "About a minute in all, including ~35 s for the website server to wake up.",
+        expected: "About two minutes for every seller, plus ~35 s if the website server has to wake up.",
         next: `Call scrape_status with jobId ${job.id} to follow it; it doesn't need anything else from you.`,
       };
     },
