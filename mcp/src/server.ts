@@ -192,7 +192,7 @@ export function buildServer(tools: Tools, scopes: readonly string[]): McpServer 
     mcp.registerTool("scrape", {
       _meta: toolUi("scrape"),
       title: "Scrape fresh prices",
-      description: "Starts a fresh scrape of all followed sellers, or the ones given, for one game. Returns at once with a jobId; the scrape takes about a minute including ~35 s for the website server to wake. Follow it with scrape_status. Only one runs at a time: during one, this returns that one (joined: true).",
+      description: "Starts a fresh scrape of all followed sellers, or the ones given, for one game. A scrape of all of them also looks through Kaleoz's marketplace for sellers not followed yet and follows them (removed ones stay removed). Returns at once with a jobId; the scrape takes about a minute including ~35 s for the website server to wake. Follow it with scrape_status. Only one runs at a time: during one, this returns that one (joined: true).",
       inputSchema: z.object({
         sellers: z.union([z.literal("all"), SELLER_IDS]).optional().describe('"all" (default) or a list of followed seller ids'),
         game: GAME.optional(),

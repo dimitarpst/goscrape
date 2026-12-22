@@ -667,6 +667,7 @@ function mapScrapeJob(row) {
 const JOB_FIELDS = {
     status: "status",
     progress: "progress",
+    sellerIds: "seller_ids",
     error: "error",
     attempts: "attempts",
     startedAt: "started_at",
@@ -734,6 +735,13 @@ async function listScrapeJobs(limit = 10) {
     return (data ?? []).map(mapScrapeJob);
 }
 
+/** Every seller id any scrape has covered, followed today or not. */
+async function listScrapedSellerIds() {
+    const { data, error } = await getClient().from("scrape_jobs").select("seller_ids");
+    if (error) throw new Error(error.message);
+    return [...new Set((data ?? []).flatMap((row) => row.seller_ids ?? []).map(String))];
+}
+
 /**
  * Patches a job. `onlyIfStatus` makes it conditional, so a job someone just
  * stopped is never flipped back to running or done.
@@ -792,6 +800,7 @@ module.exports = {
     findActiveScrapeJob,
     latestScrapeJob,
     listScrapeJobs,
+    listScrapedSellerIds,
     updateScrapeJob,
     claimNextScrapeJob,
     listStaleScrapeJobs,

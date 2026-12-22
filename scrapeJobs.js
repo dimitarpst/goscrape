@@ -3,6 +3,10 @@
 // listing by listing (./kaleoz.js), writes live progress to the row, and saves
 // a snapshot per seller. Nothing depends on a browser tab staying open.
 //
+// A scrape of every followed seller first looks through Kaleoz's marketplace
+// for sellers nobody follows yet, follows them and scrapes them too. A seller
+// someone removed stays removed.
+//
 // The progress keeps its page names (pagesDone, page, totalPages) for the
 // website and the connector; since Kaleoz's December 2026 redesign each
 // "page" is one of the seller's listings.
@@ -53,7 +57,14 @@ async function withRetry(task, attempts = 3, waitMs = 800) {
     throw lastError;
 }
 
-function createScrapeJobRunner({ db, loadSellerContext, scrapeListing, log = console, retryWaitMs = 800 }) {
+function createScrapeJobRunner({
+    db,
+    loadSellerContext,
+    scrapeListing,
+    discoverSellers = null,
+    log = console,
+    retryWaitMs = 800
+}) {
     let draining = null;
     let timer = null;
     let currentJobId = null;
@@ -161,6 +172,38 @@ function createScrapeJobRunner({ db, loadSellerContext, scrapeListing, log = con
         return (snapshot?.items?.length ?? 0) > 0;
     }
 
+    /**
+     * Follows the marketplace's sellers that aren't followed yet and adds them to the job. Only for a scrape of
+     * everyone: one of a few chosen sellers stays with those. Trouble here never costs the followed sellers' scrape.
+     */
+    async function addNewSellers(job, progress, gameId) {
+        if (!discoverSellers) return;
+        try {
+            const inJob = new Set(progress.sellers.map((entry) => String(entry.sellerId)));
+            const followed = (await db.listSellers()).map((seller) => String(seller.sellerId));
+            if (!followed.every((id) => inJob.has(id))) return;
+
+            const found = await withRetry(() => discoverSellers(gameId), 2, retryWaitMs);
+            // In an earlier scrape but not followed now: someone removed them.
+            const known = new Set([...followed, ...inJob, ...(await db.listScrapedSellerIds())]);
+            for (const sellerId of found.map(String).filter((id) => !known.has(id))) {
+                const context = await withRetry(() => loadSellerContext(sellerId, gameId), 3, retryWaitMs);
+                const name = context.sellerName || `Seller ${sellerId}`;
+                await db.addSeller(sellerId, name);
+                const [entry] = initialProgress([sellerId], new Map([[sellerId, name]])).sellers;
+                progress.sellers.push({ ...entry, isNew: true });
+            }
+            await db.updateScrapeJob(
+                job.id,
+                { progress, sellerIds: progress.sellers.map((entry) => entry.sellerId) },
+                { onlyIfStatus: "running" }
+            );
+        } catch (error) {
+            progress.discoveryError = error.message;
+            log.error("Looking for new sellers failed:", error.message);
+        }
+    }
+
     async function runJob(job) {
         const progress = job.progress?.sellers
             ? structuredClone(job.progress)
@@ -183,6 +226,8 @@ function createScrapeJobRunner({ db, loadSellerContext, scrapeListing, log = con
             stopped = !current || !ACTIVE.has(current.status);
             return stopped;
         };
+
+        await addNewSellers(job, progress, gameId);
 
         // Every seller's page count up front, so the progress bar knows the whole run.
         const pending = progress.sellers.filter((entry) => entry.status !== "done");
@@ -233,10 +278,11 @@ function createScrapeJobRunner({ db, loadSellerContext, scrapeListing, log = con
                 if (stopped) {
                     entry.status = "stopped";
                 } else if (items.length === 0) {
-                    // The seller doesn't sell this game (or has nothing listed). If they sold it before, an empty
-                    // snapshot takes over as their latest, so their old offers (and dead links) stop showing as
-                    // current; a seller who never sold it gets none.
+                    // The seller doesn't sell this game, has nothing listed, or closed the store for now. If they sold
+                    // it before, an empty snapshot takes over as their latest, so offers nobody can buy stop showing
+                    // as current; a seller who never sold it gets none.
                     entry.status = "empty";
+                    if (context.closed) entry.closed = true;
                     if (await hadOffers(entry.sellerId, gameId)) {
                         const saved = await db.saveSnapshot(entry.sellerId, [], gameId, GAME_NAMES[gameId] ?? null);
                         entry.snapshotId = saved.id;

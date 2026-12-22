@@ -67,7 +67,8 @@ app.get("/sellerMeta", async (req, res) => {
 const scrapeJobs = createScrapeJobRunner({
     db,
     loadSellerContext: kaleoz.loadSellerContext,
-    scrapeListing: kaleoz.scrapeListing
+    scrapeListing: kaleoz.scrapeListing,
+    discoverSellers: kaleoz.discoverSellers
 });
 
 function jobError(res, error) {

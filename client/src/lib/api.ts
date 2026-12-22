@@ -40,6 +40,10 @@ export interface SellerScrapeProgress {
   items: number
   snapshotId: number | null
   error: string | null
+  /** The seller closed the store on Kaleoz for now: nothing in it can be bought. */
+  closed?: boolean
+  /** Found on Kaleoz's marketplace during this scrape and followed. */
+  isNew?: boolean
 }
 
 export interface ScrapeJob {

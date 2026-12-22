@@ -8,10 +8,14 @@
 //     region rules are written ("GLOBAL EXCEPT MALAYSIA…", "Mobile Legends (Indonesia)").
 // Opening a card shows its packs as radio buttons in #sku_list: each has its own item id, price (data-price) and stock.
 // Prices follow the session's currency, so a session first saves EUR as its currency, and every page is checked.
+//
+// The marketplace, /<game>, is where a buyer starts: a tile per region (Global, Global 2, Malaysia…) and one for Game
+// Offers. A region page lists its packs, and ?denomination_id=<pack> the sellers of that pack. discoverSellers reads
+// those lists, so a scrape also finds sellers nobody has added yet.
 
 const axios = require("axios");
 const { calculateCheckoutPrice } = require("./checkoutPricing");
-const { isWeeklyDiamondPass } = require("./filters");
+const { isGlobalItem, isWeeklyDiamondPass } = require("./filters");
 
 const KALEOZ_BASE = "https://www.kaleoz.com";
 const CURRENCY = "EUR";
@@ -23,6 +27,13 @@ const USER_AGENT =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const DEFAULT_GAME_ID = "130";
 const PGR_GAME_ID = "525";
+// Each game's marketplace page.
+const GAME_SLUGS = {
+    [DEFAULT_GAME_ID]: "mobile-legends",
+    [PGR_GAME_ID]: "punishing-gray-raven-global"
+};
+// How many marketplace pages are read at once while looking for sellers.
+const DISCOVERY_CONCURRENCY = 4;
 
 // jsdom is the heaviest module here (most of the boot time on Render's small instance), and only scraping needs it.
 let JSDOMClass = null;
@@ -210,8 +221,10 @@ function parseStorePage(html, sellerId) {
     const pager = document.querySelector("#item_list_pager .pager")?.getAttribute("data-title") ?? "";
     const pagerMatch = pager.match(/(\d+)\s*\/\s*(\d+)/);
     const totalPages = pagerMatch ? Math.max(1, Number(pagerMatch[2])) : 1;
+    // "The store is currently closed. Temporarily unavailable for purchases.": the packs still show, but can't be bought.
+    const closed = Boolean(document.querySelector(".store_closed"));
 
-    return { sellerName, games, cards, totalPages };
+    return { sellerName, games, cards, totalPages, closed };
 }
 
 async function fetchStorePage(sellerId, gameId, page = 1) {
@@ -228,10 +241,20 @@ async function fetchSellerInfo(sellerId) {
 
 /**
  * Everything a scrape needs to know up front: the seller's name and every listing (card) they have for the game.
- * `totalPages` is the number of listings, each scraped as one step.
+ * `totalPages` is the number of listings, each scraped as one step. A closed store has none: nothing in it can be bought.
  */
 async function loadSellerContext(sellerId, gameId = DEFAULT_GAME_ID) {
     const first = await fetchStorePage(sellerId, gameId, 1);
+    if (first.closed) {
+        return {
+            sellerId: String(sellerId),
+            sellerName: first.sellerName,
+            gameId: String(gameId),
+            listings: [],
+            totalPages: 0,
+            closed: true
+        };
+    }
     const cards = [...first.cards];
     for (let page = 2; page <= Math.min(first.totalPages, 20); page++) {
         const next = await fetchStorePage(sellerId, gameId, page);
@@ -245,7 +268,8 @@ async function loadSellerContext(sellerId, gameId = DEFAULT_GAME_ID) {
         sellerName: first.sellerName,
         gameId: String(gameId),
         listings,
-        totalPages: listings.length
+        totalPages: listings.length,
+        closed: false
     };
 }
 
@@ -317,9 +341,20 @@ function extractDiamonds(title) {
     title = String(title)
         .replace(/\bopen\s*24\s*(?:hours?|hrs?|h)\b/gi, " ")
         .replace(/\(?\s*first\s*(?:recharge|top\s*-?\s*up)\s*bonus\s*:?\s*\+?\s*\d+\s*\)?/gi, " ")
-        .replace(/\blimit(?:ed)?\s*(?:to\s*)?\d+\s*times?(?:\s*\/\s*\w+)?/gi, " ");
+        .replace(/\blimit(?:ed)?\s*(?:to\s*)?\d+\s*times?(?:\s*\/\s*\w+)?/gi, " ")
+        .replace(/\b\d+\s*(?:times?\s*)?per\s*(?:day|week|month|id|account)\b/gi, " ");
 
     const num = "(\\d{1,3}(?:,\\d{3})+|\\d+)";
+
+    // "500+500 Diamonds (Normal 565)": the first figures are an account's first top-up, 565 is every other time.
+    const normal = title.match(new RegExp(`\\(\\s*normal\\s*:?\\s*${num}`, "i"));
+    if (normal) return normal[1].replace(/,/g, "");
+
+    // "38 Diamonds + 4 Bonus" is 42.
+    const bonusAfter = title.match(new RegExp(`${num}\\s*(?:diamonds?|daimonds?)\\s*\\+\\s*${num}\\s*bonus`, "i"));
+    if (bonusAfter) {
+        return String(parseInt(bonusAfter[1].replace(/,/g, ""), 10) + parseInt(bonusAfter[2].replace(/,/g, ""), 10));
+    }
 
     // "1860+335 (2195) Diamonds": the total is written out.
     const withTotal = title.match(new RegExp(`${num}\\s*\\+\\s*${num}\\s*\\(\\s*${num}\\s*\\)\\s*(?:diamonds?|daimonds?|crystals?)`, "i"));
@@ -477,6 +512,106 @@ async function scrapeListing(context, index, gameId = context.gameId) {
     return parseListingPage(html, card, gameId);
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Finding sellers on the marketplace
+
+/** A game's marketplace tiles: its Top Up regions and its Game Offers. */
+function parseMarketCategories(html) {
+    const document = parseHtml(html);
+    return [...document.querySelectorAll("a.category")]
+        .map((anchor) => ({
+            url: absoluteUrl(anchor.getAttribute("href")),
+            name: text(anchor),
+            kind: anchor.querySelector('[data-item-category="topup"]') ? "topup" : "offer"
+        }))
+        .filter((category) => category.url);
+}
+
+/** The pack ids on a marketplace region page. */
+function parseDenominations(html) {
+    const document = parseHtml(html);
+    return [...document.querySelectorAll('#sku_list input[name="SKU_type"]')]
+        .map((input) => input.getAttribute("value"))
+        .filter((value) => /^\d+$/.test(value ?? ""));
+}
+
+/** The ids of the sellers offering the pack a marketplace page is open on. Read without jsdom: there are dozens. */
+function parsePackSellers(html) {
+    return [...new Set([...String(html).matchAll(/\bdata-seller="(\d+)"/g)].map((match) => match[1]))];
+}
+
+/** One page of a game's Game Offers: its listings and how many pages there are. */
+function parseMarketOffers(html) {
+    const document = parseHtml(html);
+    const cards = [...document.querySelectorAll("a.item")]
+        .map((anchor) => ({
+            url: absoluteUrl(anchor.getAttribute("href")),
+            name: text(anchor.querySelector(".name")),
+            kind: "offer"
+        }))
+        .filter((card) => card.url && /\/\d+$/.test(new URL(card.url).pathname));
+    const pager = document
+        .querySelector(".pager[data-title]")
+        ?.getAttribute("data-title")
+        ?.match(/(\d+)\s*\/\s*(\d+)/);
+    return { cards, totalPages: pager ? Math.max(1, Number(pager[2])) : 1 };
+}
+
+/** Whether a pack is the game's currency, not e.g. rank boosting, which sellers list under Game Offers too. */
+function sellsCurrency(item, gameId) {
+    if (/\bboost/i.test(`${item.listingTitle} ${item.itemName}`)) return false;
+    if (String(gameId) === PGR_GAME_ID) return /\bRC\b|\brainbow\s*cards?\b/i.test(item.itemName);
+    return isWeeklyDiamondPass(item.itemName) || /\b(?:diamonds?|daimonds?|dimaonds?)\b/i.test(item.itemName);
+}
+
+async function inBatches(list, size, task) {
+    for (let i = 0; i < list.length; i += size) await Promise.all(list.slice(i, i + size).map(task));
+}
+
+/**
+ * The ids of every seller with packs goscrape compares: for Mobile Legends the sellers on Global and Global 2, plus
+ * those whose Game Offers have diamonds for global accounts. Country-only sellers are left out.
+ */
+async function discoverSellers(gameId = DEFAULT_GAME_ID, { get = getPage } = {}) {
+    const slug = GAME_SLUGS[String(gameId)];
+    if (!slug) return [];
+    const isMl = String(gameId) === DEFAULT_GAME_ID;
+    const market = await get(`${KALEOZ_BASE}/${slug}`);
+    const categories = market === null ? [] : parseMarketCategories(market);
+    const regions = categories.filter((category) => category.kind === "topup" && (!isMl || /^global\b/i.test(category.name)));
+    if (regions.length === 0) throw new KaleozError(`Kaleoz's ${slug} page has no Top Up regions; it may have changed.`);
+
+    const found = new Set();
+    for (const region of regions) {
+        const html = await get(region.url);
+        const packs = html === null ? [] : parseDenominations(html);
+        if (packs.length === 0) throw new KaleozError(`Kaleoz's ${region.name} page lists no packs; it may have changed.`);
+        await inBatches(packs, DISCOVERY_CONCURRENCY, async (pack) => {
+            const page = await get(`${region.url}?denomination_id=${pack}`);
+            for (const sellerId of parsePackSellers(page ?? "")) found.add(sellerId);
+        });
+    }
+
+    for (const category of categories.filter((entry) => entry.kind === "offer")) {
+        const cards = [];
+        for (let page = 1, pages = 1; page <= Math.min(pages, 10); page++) {
+            const html = await get(page === 1 ? category.url : `${category.url}?page=${page}`);
+            if (html === null) break;
+            const list = parseMarketOffers(html);
+            pages = list.totalPages;
+            cards.push(...list.cards);
+        }
+        await inBatches(cards, DISCOVERY_CONCURRENCY, async (card) => {
+            const html = await get(card.url);
+            const sellerId = html?.match(/\/seller\/(\d+)/)?.[1];
+            if (!sellerId || found.has(sellerId)) return;
+            const packs = parseListingPage(html, card, gameId);
+            if (packs.some((item) => sellsCurrency(item, gameId) && (!isMl || isGlobalItem(item)))) found.add(sellerId);
+        });
+    }
+    return [...found];
+}
+
 module.exports = {
     KALEOZ_BASE,
     KaleozError,
@@ -489,6 +624,7 @@ module.exports = {
     loadSellerContext,
     scrapeListing,
     parseListingPage,
+    discoverSellers,
     packUrl,
     regionOfTopUp,
     regionOfOffer,

@@ -306,7 +306,7 @@ test("scrape: queues a job like the website's start(), with initialProgress, and
   assert.deepEqual(row.seller_ids, [ELITE, INBLACK, THIRD]);
   assert.deepEqual(row.progress, initialProgress([ELITE, INBLACK, THIRD], new Map([[ELITE, "Elitedias"], [INBLACK, "InblackmTH"], [THIRD, "Third"]])));
   assert.deepEqual(wakes, ["wake"]);
-  assert.match(started.expected, /About a minute/);
+  assert.match(started.expected, /minute/);
   assert.match(started.next, new RegExp(`jobId ${started.jobId}`));
 
   // One job at a time: asking again joins it, and creates nothing.

@@ -177,3 +177,67 @@ test("a session saves EUR with its cookie before reading pages, and refuses pric
     await assert.rejects(session.getPage("https://www.kaleoz.com/seller/1"), /showed prices in USD, not EUR/);
     assert.equal(await session.getPage("https://www.kaleoz.com/seller/404"), null);
 });
+
+test("a store page says when the store is closed", () => {
+    const open = storePage();
+    assert.equal(kaleoz.parseStorePage(open, "1").closed, false);
+    const closed = open.replace(
+        '<div id="StoreContent">',
+        '<div id="store_status"><div class="store_closed" icon="hotel"><div class="msg">The store is currently closed. Temporarily unavailable for purchases.</div></div></div><div id="StoreContent">'
+    );
+    assert.equal(kaleoz.parseStorePage(closed, "1").closed, true);
+});
+
+// The marketplace: /mobile-legends, its region pages, one page per pack, and Game Offers.
+function market({ tiles, regions, offers = {} }) {
+    const pages = {
+        "/mobile-legends": tiles
+            .map(([path, kind, name]) => `<a href="https://www.kaleoz.com${path}" class="category"><span data-item-category="${kind}" icon><b>${name}</b></span></a>`)
+            .join("")
+    };
+    for (const [path, packs] of Object.entries(regions)) {
+        pages[path] = `<div id="sku_list">${Object.keys(packs).map((id) => `<input type="radio" name="SKU_type" value="${id}" title="x">`).join("")}</div>`;
+        for (const [id, sellers] of Object.entries(packs)) {
+            pages[`${path}?denomination_id=${id}`] = `<div id="seller_rank_list">${sellers.map((s) => `<input type="radio" name="seller" data-seller="${s}">`).join("")}</div>`;
+        }
+    }
+    const list = "/mobile-legends/mobile-legends-glb-offers";
+    pages[list] = `${Object.keys(offers).map((id) => `<a class="item" href="https://www.kaleoz.com${list}/${id}"><div class="name">x</div></a>`).join("")}<div class="pager" data-title="Page: 1 / 1"></div>`;
+    for (const [id, [seller, title, pack]] of Object.entries(offers)) {
+        pages[`${list}/${id}`] = `<a href="https://www.kaleoz.com/seller/${seller}">s</a>${offerPage(title, "", [[id, pack, "1.00"]])}`;
+    }
+    const read = [];
+    return {
+        read,
+        async get(url) {
+            const { pathname, search } = new URL(url);
+            read.push(pathname + search);
+            return pages[pathname + search] ?? null;
+        }
+    };
+}
+
+test("looking for sellers reads every pack on Global and Global 2, and Game Offers with diamonds for global accounts", async () => {
+    const site = market({
+        tiles: [
+            ["/mobile-legends/g1", "topup", "Global"],
+            ["/mobile-legends/g2", "topup", "Global 2"],
+            ["/mobile-legends/my", "topup", "Malaysia"],
+            ["/mobile-legends/mobile-legends-glb-offers", "item", "Game Offers"]
+        ],
+        regions: {
+            "/mobile-legends/g1": { 10: ["1", "2"], 11: ["2", "3"] },
+            "/mobile-legends/g2": { 20: ["4"] },
+            "/mobile-legends/my": { 30: ["99"] }
+        },
+        offers: {
+            501: ["5", "[INSTANT] MLBB GLOBAL", "86 Diamonds"],
+            502: ["6", "MLBB MALAYSIA", "86 Diamonds"],
+            503: ["7", "Star boosting - price per star", "10"]
+        }
+    });
+    assert.deepEqual((await kaleoz.discoverSellers(ML, site)).sort(), ["1", "2", "3", "4", "5"]);
+    assert.ok(!site.read.some((path) => path.startsWith("/mobile-legends/my")));
+
+    await assert.rejects(kaleoz.discoverSellers(ML, { get: async () => "<html></html>" }), /no Top Up regions/);
+});

@@ -18,7 +18,10 @@ function announce(job: ScrapeJob) {
   const sellers = job.progress.sellers ?? []
   const saved = sellers.filter((entry) => entry.status === "done").length
   if (job.status === "done") {
-    toast.success(job.error ? `Scrape finished · ${job.error}` : `Scrape finished · ${saved} of ${sellers.length} saved`)
+    const found = sellers.filter((entry) => entry.isNew).map((entry) => entry.name)
+    toast.success(job.error ? `Scrape finished · ${job.error}` : `Scrape finished · ${saved} of ${sellers.length} saved`, {
+      description: found.length > 0 ? `New ${found.length === 1 ? "seller" : "sellers"}: ${found.join(", ")}` : undefined,
+    })
   } else if (job.status === "failed") {
     toast.error("Scrape failed", { description: job.error ?? undefined })
   } else if (job.status === "stopped") {

@@ -86,3 +86,17 @@ test("a scraped pack keeps its own count even when its price looks too high for 
         ]
     );
 });
+
+test("pack names the December 2026 sellers use", () => {
+    const cases = {
+        // The first figures are a one-off first top-up; "Normal" is what every other purchase gives.
+        "500+500 Diamonds (Normal 565)": "565",
+        "250+250 Dimaonds (Normal 275)": "275",
+        "38 Diamonds + 4 Bonus": "42",
+        "1860 Diamonds+ 335 Bonus": "2195",
+        "1136 Diamonds (Event 1000 Clear)": "1136",
+        "Weekly Elite Pack (1 per Week)": "N/A",
+        "Weekly Pass": "220"
+    };
+    for (const [name, diamonds] of Object.entries(cases)) assert.equal(extractQuantity(name, ML), diamonds, name);
+});

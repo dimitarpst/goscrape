@@ -19,7 +19,7 @@ function sellerLine(entry: SellerScrapeProgress) {
     case "done":
       return `Saved · ${entry.items} listings`
     case "empty":
-      return "No listings for this game"
+      return entry.closed ? "Store closed on Kaleoz right now" : "No listings for this game"
     case "failed":
       return entry.error ?? "Failed"
     case "stopped":
@@ -136,7 +136,10 @@ export function ScrapeProgress({
               <Avatar name={entry.name} className="size-8 text-xs" />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="truncate text-sm leading-5 font-medium">{entry.name}</span>
+                  <span className="min-w-0 flex-1 truncate text-sm leading-5 font-medium">
+                    {entry.name}
+                    {entry.isNew && <span className="ml-2 text-xs text-primary">New seller</span>}
+                  </span>
                   <SellerState entry={entry} />
                 </div>
                 <p

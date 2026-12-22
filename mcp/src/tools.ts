@@ -204,7 +204,7 @@ function sellerLine(s: JobSellerProgress): string {
     case "scraping": return `page ${s.page} of ${s.totalPages ?? "?"}, ${s.items} listings so far`;
     case "saving": return `saving ${s.items} listings`;
     case "done": return `done, ${s.items} listings (snapshot ${s.snapshotId})`;
-    case "empty": return "no listings for this game";
+    case "empty": return s.closed ? "store closed on Kaleoz right now, nothing can be bought" : "no listings for this game";
     case "failed": return `failed: ${s.error ?? "unknown error"}`;
     case "stopped": return "stopped";
     default: return s.status;
@@ -234,6 +234,8 @@ function jobView(job: ScrapeJob) {
       progress: sellerLine(s),
       listings: s.items,
       snapshotId: s.snapshotId,
+      ...(s.isNew ? { isNew: true } : {}),
+      ...(s.closed ? { closed: true } : {}),
     })),
   };
 }
@@ -255,7 +257,8 @@ function statusHint(job: ScrapeJob, now: number): string {
     case "done": {
       const saved = sellers.filter((s) => s.status === "done");
       const failed = sellers.filter((s) => s.status === "failed");
-      return `Finished: ${saved.length} of ${sellers.length} sellers saved${failed.length ? `, ${failed.length} failed` : ""}. best_value and get_snapshot now show the new prices.`;
+      const found = sellers.filter((s) => s.isNew).map((s) => s.name);
+      return `Finished: ${saved.length} of ${sellers.length} sellers saved${failed.length ? `, ${failed.length} failed` : ""}.${found.length ? ` New sellers found on Kaleoz and now followed: ${found.join(", ")}.` : ""} best_value and get_snapshot now show the new prices.`;
     }
     case "failed":
       return `Failed: ${job.error ?? "every seller failed"}. Try scrape again.`;

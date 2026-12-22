@@ -93,7 +93,7 @@ export function HomePage() {
   // The first visit asks which game before showing anything; the answer is remembered.
   const asking = chosenGame === null
   const gameId = chosenGame ?? DEFAULT_GAME_ID
-  const { sellers, loading: sellersLoading } = useSellers()
+  const { sellers, loading: sellersLoading, refreshSellers } = useSellers()
 
   // "Show larger packs" is remembered per game and forgotten on a switch.
   const [largeFor, setLargeFor] = useState<string | null>(null)
@@ -129,6 +129,14 @@ export function HomePage() {
   // Changes once per finished scrape, so the market reloads afterwards.
   const refreshKey = scrape.finishedId
   const key = `${gameId}:${maxDiamonds}:${refreshKey}:${used.version}`
+
+  // A scrape may have found and followed new sellers.
+  useEffect(() => {
+    if (!refreshKey) return
+    refreshSellers().catch(() => {
+      // The list from before the scrape still works.
+    })
+  }, [refreshKey, refreshSellers])
 
   useEffect(() => {
     if (asking) return
@@ -477,10 +485,14 @@ export function HomePage() {
           />
           <PriceMatrix
             rows={matrix}
-            sellers={(data?.sellers ?? []).map((seller) => ({
-              sellerId: seller.sellerId,
-              name: seller.sellerName,
-            }))}
+            // In the tiles' order, most wins first; a seller with nothing to buy gets no column.
+            sellers={(data?.sellers ?? [])
+              .filter((seller) => seller.itemCount > 0)
+              .sort((a, b) => (data?.summary.winCounts[b.sellerId] ?? 0) - (data?.summary.winCounts[a.sellerId] ?? 0))
+              .map((seller) => ({
+                sellerId: seller.sellerId,
+                name: seller.sellerName,
+              }))}
             gameId={gameId}
             title={data && data.sellers.length > 1 ? "Price by seller" : "Prices"}
             action={

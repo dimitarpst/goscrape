@@ -14,6 +14,12 @@ function fakeDb({ sellers = [["1", "Alpha"], ["2", "Beta"]] } = {}) {
         async listSellers() {
             return sellers.map(([sellerId, name]) => ({ sellerId, name }));
         },
+        async addSeller(sellerId, name) {
+            sellers.push([sellerId, name]);
+        },
+        async listScrapedSellerIds() {
+            return [...new Set(jobs.flatMap((job) => job.sellerIds))];
+        },
         async insertScrapeJob({ sellerIds, gameId, requestedBy, progress }) {
             const job = {
                 id: nextId++, status: "queued", gameId, sellerIds, progress, requestedBy,
@@ -197,4 +203,62 @@ test("a seller who sold the game before but lists nothing now gets an empty snap
     assert.equal(done.progress.sellers[0].status, "empty");
     assert.equal(done.progress.sellers[0].snapshotId, null);
     assert.equal(db.snapshots.length, count);
+});
+
+test("a scrape of everyone follows the marketplace's new sellers and scrapes them; a removed one stays removed", async () => {
+    const db = fakeDb();
+    await db.insertScrapeJob({ sellerIds: ["1", "2", "7"], gameId: "130", progress: {} });
+    db.jobs[0].status = "done"; // Seller 7 was scraped once and has been removed since.
+    const discoverSellers = async () => ["2", "7", "9"];
+    const runner = createScrapeJobRunner({ db, ...fakeKaleoz(), discoverSellers, log: quiet, retryWaitMs: 1 });
+
+    const { job } = await runner.start({ gameId: "130" });
+    await runner.drain();
+    const done = await db.getScrapeJob(job.id);
+    assert.deepEqual(
+        done.progress.sellers.map((entry) => [entry.sellerId, entry.name, entry.status, entry.isNew ?? false]),
+        [["1", "Alpha", "done", false], ["2", "Beta", "done", false], ["9", "Store 9", "done", true]]
+    );
+    assert.deepEqual(done.sellerIds, ["1", "2", "9"]);
+    assert.deepEqual((await db.listSellers()).map((seller) => seller.sellerId), ["1", "2", "9"]);
+    assert.ok(db.snapshots.some((snapshot) => snapshot.sellerId === "9"));
+});
+
+test("a scrape of chosen sellers looks for no others, and trouble finding sellers doesn't stop a scrape", async () => {
+    const db = fakeDb();
+    let looked = 0;
+    const discoverSellers = async () => {
+        looked += 1;
+        throw new Error("the marketplace changed");
+    };
+    const runner = createScrapeJobRunner({ db, ...fakeKaleoz(), discoverSellers, log: quiet, retryWaitMs: 1 });
+
+    await runner.start({ gameId: "130", sellerIds: ["2"] });
+    await runner.drain();
+    assert.equal(looked, 0);
+
+    const { job } = await runner.start({ gameId: "130" });
+    await runner.drain();
+    const done = await db.getScrapeJob(job.id);
+    assert.equal(looked, 2);
+    assert.equal(done.status, "done");
+    assert.equal(done.progress.discoveryError, "the marketplace changed");
+    assert.ok(done.progress.sellers.every((entry) => entry.status === "done"));
+});
+
+test("a closed store's old offers stop being its latest, and the scrape says it's closed", async () => {
+    const db = fakeDb();
+    db.snapshots.push({ id: 50, sellerId: "1", gameId: "130", items: [{ itemName: "old" }] });
+    const kaleoz = fakeKaleoz();
+    const loadSellerContext = async (sellerId) =>
+        sellerId === "1"
+            ? { sellerId, sellerName: "Alpha", listings: [], totalPages: 0, closed: true }
+            : kaleoz.loadSellerContext(sellerId);
+    const runner = createScrapeJobRunner({ db, ...kaleoz, loadSellerContext, log: quiet, retryWaitMs: 1 });
+
+    const { job } = await runner.start({ gameId: "130" });
+    await runner.drain();
+    const [closed, open] = (await db.getScrapeJob(job.id)).progress.sellers;
+    assert.deepEqual([closed.status, closed.closed, open.status, open.closed], ["empty", true, "done", undefined]);
+    assert.deepEqual(db.snapshots.find((snapshot) => snapshot.id === closed.snapshotId).items, []);
 });
