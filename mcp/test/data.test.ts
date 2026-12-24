@@ -61,6 +61,23 @@ test("several snapshots at once match one by one, in the order asked", async () 
   for (const snapshot of batch) assert.deepEqual(snapshot, await db.getSnapshot(snapshot.id));
 });
 
+test("the website's start seeds the default sellers once: a removed one stays removed", async () => {
+  const ids = async (db: any) => (await db.listSellers()).map((s: { sellerId: string }) => s.sellerId).sort();
+
+  const fresh = websiteDb(fakeSupabase({ ...seed(), sellers: [], snapshots: [], scrape_jobs: [] }));
+  await fresh.initDb();
+  assert.deepEqual(await ids(fresh), [ELITE, "5105106"]);
+  await fresh.removeSeller(ELITE);
+  await fresh.initDb();
+  assert.deepEqual(await ids(fresh), ["5105106"]);
+
+  // Even with everyone removed: the past scrapes show it isn't a first run.
+  const { db } = both();
+  for (const id of await ids(db)) await db.removeSeller(id);
+  await db.initDb();
+  assert.deepEqual(await ids(db), []);
+});
+
 test("sellers and snapshot lists match, sorted by the time in the label", async () => {
   const { db, data } = both();
   assert.deepEqual(await data.listSellers(), await db.listSellers());

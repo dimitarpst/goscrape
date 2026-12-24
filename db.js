@@ -124,7 +124,10 @@ function repairPgrItems(items) {
     });
 }
 
-async function ensureDefaultSeller() {
+/** First run only: once anyone is followed or has been scraped, a default seller that isn't there was removed. */
+async function seedDefaultSellers() {
+    if ((await listSellers()).length > 0 || (await listScrapedSellerIds()).length > 0) return;
+
     const { error } = await getClient()
         .from("sellers")
         .upsert(DEFAULT_SELLERS, { onConflict: "seller_id" });
@@ -149,7 +152,7 @@ function assertConfigured() {
 // are saved with their game already.
 async function initDb() {
     getClient();
-    await ensureDefaultSeller();
+    await seedDefaultSellers();
 }
 
 async function listSellers() {
