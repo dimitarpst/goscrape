@@ -484,7 +484,9 @@ export function createTools(deps: ToolDeps) {
       // Country-only offers (Indonesia, United States, …) are most of some sellers' listings since Kaleoz's redesign.
       const regionalLeftOut = snapshot.gameId === "130" && !args.includeRegional;
       const shown = regionalLeftOut ? (filterGlobalItems(unused) as Item[]) : unused;
-      const items = tagOneTimeItems(shown, snapshot.gameId) as Item[];
+      const items = sortByPpd(tagOneTimeItems(shown, snapshot.gameId)) as Item[];
+      // As in best_value: a pack that arrives at once, up to 2,000 diamonds. Passes and huge packs often top the list.
+      const best = items.find((item) => Number(item.pricePerDiamond) > 0 && !isWeeklyDiamondPass(item.itemName) && (snapshot.gameId !== "130" || Number(item.diamonds) <= ML_DEFAULT_MAX_DIAMONDS));
       const regionalHidden = unused.length - shown.length;
       const notes = [
         ...(regionalHidden > 0 ? [`${regionalHidden} offers for one country's accounts are left out; pass includeRegional: true to see them.`] : []),
@@ -498,7 +500,8 @@ export function createTools(deps: ToolDeps) {
         label: snapshot.label,
         createdAt: snapshot.createdAt,
         itemCount: snapshot.items.length,
-        topDeals: (sortByPpd(items) as Item[]).slice(0, top).map((item) => itemOffer(item, snapshot.sellerId)),
+        bestOverall: best ? itemOffer(best, snapshot.sellerId) : null,
+        topDeals: items.slice(0, top).map((item) => itemOffer(item, snapshot.sellerId)),
         ...(hiddenUsed > 0 ? { hiddenUsedOneTime: hiddenUsed } : {}),
         ...(regionalHidden > 0 ? { hiddenRegional: regionalHidden } : {}),
         ...(notes.length ? { notes } : {}),

@@ -88,7 +88,7 @@ test("the app: a ui:// page per view, in the MCP Apps type, and each answer tool
   assert.equal(read.mimeType, "text/html;profile=mcp-app");
   assert.match(read.text, /^<!doctype html>/);
   assert.match(read.text, /data-view="scrape"/);
-  assert.doesNotMatch(read.text, /__(?:VIEW|GO_FONT|ML_ICON|PGR_ICON)__/);
+  assert.doesNotMatch(read.text, /__(?:VIEW|GO_FONT)__/);
   assert.deepEqual(read._meta.ui.csp.resourceDomains, ["https://fonts.googleapis.com", "https://fonts.gstatic.com"]);
 
   const tools = (await call("tools/list")).result.tools as { name: string; _meta?: { ui?: { resourceUri: string } } }[];

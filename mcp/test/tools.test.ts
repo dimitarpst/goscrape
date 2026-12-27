@@ -84,6 +84,9 @@ test("get_snapshot: best € per diamond first, the latest by label when only a 
   assert.equal(byId.topDeals[0].quantity, 220, "the Weekly Diamond Pass, counted as 220, tops it");
   const noLink = byId.topDeals.find((d) => d.itemName === "Mobile Legends 86 Diamonds (GL)")!;
   assert.deepEqual([noLink.listingUrl, "linkIsStorePage" in noLink && noLink.linkIsStorePage], [storeUrl(ELITE), true]);
+  // The pack to lead with arrives at once and isn't a huge one, even when the list is cut before it.
+  const short = await tools.get_snapshot({ snapshotId: 2, topDeals: 1 });
+  assert.deepEqual([short.topDeals.length, short.topDeals[0].weeklyPass, short.bestOverall!.quantity], [1, true, 514]);
   assert.equal(byId.itemCount, 9);
   // Snapshot 3 was saved last but scraped first: the label wins, as on the website.
   assert.equal((await tools.get_snapshot({ sellerId: ELITE })).snapshotId, 2);

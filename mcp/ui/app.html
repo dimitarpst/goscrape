@@ -9,7 +9,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap">
 <style>
 /* The goscrape website's look (client/src/index.css, DESIGN-EXTRACT-goscrape.md): a Material 3 dark scheme from one
-   amber seed, Roboto, the Go Typeface wordmark, 28px cards without borders, pill buttons, 8% state layers. */
+   amber seed, Roboto, the Go Typeface wordmark, pill buttons, 8% state layers. */
 @font-face { font-family: "Go Typeface"; font-weight: 400; font-display: swap; src: url(data:font/woff2;base64,__GO_FONT__) format("woff2"); }
 :root {
   --surface: #17130b; --surface-container: #241f17; --surface-container-high: #2f2921; --surface-container-highest: #3a342b;
@@ -17,96 +17,74 @@
   --primary: #efbf6d; --on-primary: #422c00; --secondary-container: #54442a; --on-secondary-container: #f8dfbb;
   --inverse-surface: #ece1d4; --inverse-on-surface: #353027; --error: #ffb4ab;
   --ease: cubic-bezier(0.4, 0, 0.2, 1);
-  color-scheme: dark;
+  color-scheme: dark; /* until the chat says its own (hostContext.theme): a mismatch would paint the corners */
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: transparent; }
-body { font-family: "Roboto", ui-sans-serif, system-ui, sans-serif; color: var(--on-surface); font-size: 16px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
-button { font: inherit; color: inherit; }
+body { font-family: "Roboto", ui-sans-serif, system-ui, sans-serif; color: var(--on-surface); font-size: 15px; line-height: 20px; -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; background: transparent; border: 0; padding: 0; cursor: pointer; }
+button:disabled { opacity: 0.4; cursor: default; }
 :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .tabular { font-variant-numeric: tabular-nums; }
-#app { background: var(--surface); border-radius: 28px; padding: 20px; display: flex; flex-direction: column; gap: 16px; min-height: 120px; }
-.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.wordmark { display: inline-flex; align-items: baseline; font-family: "Go Typeface", "Roboto", sans-serif; font-size: 28px; line-height: 1; text-transform: lowercase; }
+.quiet { color: var(--on-surface-variant); }
+/* One surface, no cards inside it: the answer, then a row of chips that open one list at a time. */
+#app { background: var(--surface); border-radius: 24px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.wordmark { display: inline-flex; align-items: baseline; color: var(--on-surface); font-family: "Go Typeface", "Roboto", sans-serif; font-size: 18px; font-weight: 400; line-height: 1; text-transform: lowercase; }
 .wordmark .go { color: var(--primary); }
 .wordmark svg { display: inline-block; height: 0.552em; width: 0.576em; fill: var(--primary); }
-.pills { display: flex; gap: 8px; }
-.lead { display: flex; align-items: center; gap: 4px; }
-.back { width: 40px; height: 40px; border-radius: 999px; border: 0; background: transparent; display: grid; place-items: center; cursor: pointer; margin-left: -8px; transition: background-color 150ms; }
-.back:hover { background: var(--surface-container); }
-.back svg { width: 24px; height: 24px; }
-.pill { height: 40px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--outline-variant); background: transparent; font-size: 14px; font-weight: 500; cursor: pointer; transition: background-color 200ms, color 200ms; }
-.pill:hover { background: rgba(236,225,212,0.08); }
-.pill[aria-pressed="true"] { background: var(--inverse-surface); color: var(--inverse-on-surface); border-color: var(--inverse-surface); }
-.pill:disabled { opacity: 0.4; cursor: default; }
-.hero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12px; padding: 8px 0 4px; }
-.tile { width: 72px; height: 72px; border-radius: 19px; background: var(--surface-container-highest); display: grid; place-items: center; box-shadow: 0 14px 32px rgba(0,0,0,0.45); }
-.tile img { width: 44px; height: 44px; object-fit: contain; }
-.hero h1 { margin: 0; font-size: 30px; line-height: 36px; font-weight: 700; letter-spacing: -0.01em; }
-.hero .status { font-size: 22px; line-height: 28px; font-weight: 500; color: var(--primary); }
-.hero .status.muted { color: var(--on-surface-variant); }
-.hero .status.error { color: var(--error); }
-.hero .line { font-size: 14px; line-height: 20px; color: var(--on-surface-variant); max-width: 34rem; }
-.chip { border-radius: 24px; background: var(--surface-container); padding: 10px 18px; display: inline-flex; gap: 8px; align-items: baseline; }
-.chip b { font-size: 17px; font-weight: 500; }
-.chip span { color: var(--on-surface-variant); }
-.actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
-.btn { height: 48px; padding: 0 24px; border-radius: 999px; border: 0; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; transition: background-color 150ms; }
-.btn.primary { background: var(--primary); color: var(--on-primary); height: 52px; padding: 0 28px; }
-.btn.primary:hover { background: color-mix(in oklab, var(--primary), var(--on-primary) 8%); }
-.btn.tonal { background: var(--secondary-container); color: var(--on-secondary-container); }
-.btn.tonal:hover { background: color-mix(in oklab, var(--secondary-container), var(--on-secondary-container) 8%); }
-.btn.outline { background: transparent; border: 1px solid var(--outline-variant); }
-.btn.outline:hover, .btn.text:hover { background: rgba(236,225,212,0.08); }
-.btn.text { background: transparent; color: var(--primary); }
-.btn:disabled { opacity: 0.4; cursor: default; }
-.btn svg { width: 20px; height: 20px; }
-.card { background: var(--surface-container); border-radius: 28px; padding: 20px; animation: enter 220ms var(--ease) both; }
-.card h2 { margin: 0 0 12px; font-size: 18px; line-height: 24px; font-weight: 500; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
-.card h2 small { font-size: 13px; font-weight: 400; color: var(--outline); }
-.rows { margin: 0 -8px; display: flex; flex-direction: column; }
-.row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 24px; text-align: left; background: transparent; border: 0; width: 100%; cursor: default; }
-a.row, button.row { cursor: pointer; text-decoration: none; color: inherit; transition: background-color 150ms; }
-a.row:hover, button.row:hover { background: rgba(236,225,212,0.08); }
-.avatar { flex: none; width: 36px; height: 36px; border-radius: 999px; background: var(--secondary-container); color: var(--on-secondary-container); display: grid; place-items: center; font-size: 14px; font-weight: 500; }
-.thumb { flex: none; width: 40px; height: 40px; border-radius: 20px; background: var(--surface-container-high); display: grid; place-items: center; font-size: 13px; font-weight: 700; color: var(--on-surface-variant); }
-.thumb img { width: 24px; height: 24px; }
+.back { flex: none; width: 32px; height: 32px; margin: 0 -4px 0 -8px; border-radius: 999px; display: grid; place-items: center; }
+.back svg { width: 20px; height: 20px; }
+.chip { flex: none; height: 32px; padding: 0 12px; border-radius: 999px; font-size: 14px; font-weight: 500; color: var(--on-surface-variant); background: var(--surface-container); white-space: nowrap; transition: background-color 150ms, color 150ms; }
+.chip[aria-expanded="true"] { background: var(--surface-container-highest); color: var(--on-surface); }
+.chip:hover { background: var(--surface-container-high); }
+.back:hover, .text:hover:not(:disabled) { background: rgba(236,225,212,0.08); }
+.chips { display: flex; gap: 6px; margin: 0 -16px; padding: 0 16px; overflow-x: auto; scrollbar-width: none; }
+.chips::-webkit-scrollbar { display: none; }
+.answer { display: flex; align-items: center; gap: 12px; }
+.answer .what { font-size: 13px; line-height: 18px; color: var(--outline); }
+.answer h1 { margin: 0; font-size: 24px; line-height: 30px; font-weight: 700; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.answer .main { font-size: 16px; line-height: 22px; font-weight: 500; color: var(--primary); }
+.answer .main.muted { color: var(--on-surface-variant); }
+.answer .main.error { color: var(--error); font-weight: 400; overflow-wrap: anywhere; }
+.answer .line { font-size: 14px; color: var(--on-surface-variant); }
 .grow { flex: 1; min-width: 0; }
-.label { font-size: 16px; line-height: 22px; overflow: hidden; text-overflow: ellipsis; }
-.detail { font-size: 14px; line-height: 20px; color: var(--on-surface-variant); overflow: hidden; text-overflow: ellipsis; }
-.value { text-align: right; flex: none; }
-.value .v { font-size: 16px; line-height: 22px; font-weight: 500; }
-.value .v.best { color: var(--primary); }
-.value .d { font-size: 13px; line-height: 18px; color: var(--on-surface-variant); }
-.chev { flex: none; width: 20px; height: 20px; stroke: var(--outline); }
-.tag { display: inline-block; font-size: 12px; line-height: 18px; padding: 0 8px; border-radius: 999px; background: var(--surface-container-high); color: var(--on-surface-variant); margin-left: 6px; vertical-align: 1px; white-space: nowrap; }
-.tag.gold { background: var(--secondary-container); color: var(--on-secondary-container); }
-.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: 4px; margin: 0 -8px; }
-.stile { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 2px; padding: 14px 12px; border-radius: 24px; background: transparent; border: 0; cursor: pointer; transition: background-color 150ms; text-decoration: none; color: inherit; }
-.stile:hover { background: rgba(236,225,212,0.08); }
-.stile .avatar { width: 52px; height: 52px; font-size: 18px; margin-bottom: 6px; }
-.stile .n { font-size: 16px; font-weight: 500; }
-.stile .p { font-size: 14px; }
-.stile .p.best { color: var(--primary); }
-.stile .m { font-size: 12px; color: var(--outline); }
-.bar { height: 6px; border-radius: 999px; background: var(--surface-container-high); overflow: hidden; margin: 4px 0 12px; }
+.btn { flex: none; height: 40px; padding: 0 20px; border-radius: 999px; font-weight: 500; background: var(--primary); color: var(--on-primary); display: inline-flex; align-items: center; gap: 6px; text-decoration: none; transition: background-color 150ms; }
+.btn:hover:not(:disabled) { background: color-mix(in oklab, var(--primary), var(--on-primary) 8%); }
+.btn.outline { background: transparent; color: var(--on-surface); border: 1px solid var(--outline-variant); }
+.btn.outline:hover:not(:disabled) { background: rgba(236,225,212,0.08); }
+.btn svg { width: 16px; height: 16px; }
+.text { flex: none; height: 32px; padding: 0 8px; border-radius: 999px; font-size: 13px; font-weight: 500; color: var(--primary); transition: background-color 150ms; }
+.foot { display: flex; align-items: center; gap: 4px; margin: 0 -8px -8px; font-size: 13px; color: var(--outline); }
+.foot .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.list { animation: enter 180ms var(--ease) both; }
+.cap { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; line-height: 16px; color: var(--outline); padding-bottom: 4px; }
+/* Rows sit 8px from the surface's edge, so their corners are its 24px less those 8. */
+.row { display: flex; align-items: center; gap: 10px; width: calc(100% + 16px); min-height: 40px; margin: 0 -8px; padding: 6px 8px; border-radius: 16px; text-align: left; color: inherit; text-decoration: none; transition: background-color 150ms; }
+a.row:hover, button.row:hover { background: rgba(236,225,212,0.08); }
+.row .name { flex: none; max-width: 55%; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .info { flex: 1; min-width: 0; font-size: 14px; color: var(--on-surface-variant); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .val { flex: none; font-weight: 500; }
+.row .val.best { color: var(--primary); }
+.row > svg:last-child:not(.state) { flex: none; width: 14px; height: 14px; color: var(--outline); }
+.once { flex: none; font-size: 12px; line-height: 18px; padding: 0 6px; border-radius: 999px; background: var(--secondary-container); color: var(--on-secondary-container); }
+.bar { height: 6px; border-radius: 999px; background: var(--surface-container-high); overflow: hidden; }
 .bar > i { display: block; height: 100%; background: var(--primary); border-radius: 999px; transition: width 400ms var(--ease); }
-.state { flex: none; width: 20px; height: 20px; }
+.state { flex: none; width: 18px; height: 18px; }
 .state.done { stroke: var(--primary); }
 .state.failed { stroke: var(--error); }
-.state.quiet { stroke: var(--outline); }
+.state.none { stroke: var(--outline); }
 .spin { animation: spin 900ms linear infinite; stroke: var(--on-surface-variant); }
-.notes { font-size: 12px; line-height: 18px; color: var(--outline); display: flex; flex-direction: column; gap: 4px; padding: 0 4px; }
-.err { color: var(--error); font-size: 14px; }
-.toast { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); background: var(--inverse-surface); color: var(--inverse-on-surface); border-radius: 24px; padding: 12px 16px; font-size: 14px; box-shadow: 0 8px 24px rgba(0,0,0,0.5); animation: enter 220ms var(--ease) both; max-width: calc(100% - 32px); }
-.skel { background: var(--surface-container-high); border-radius: 16px; animation: pulse 2s ease-in-out infinite; }
-.more { margin-top: 4px; }
+.notes { font-size: 12px; line-height: 16px; color: var(--outline); padding-top: 4px; }
+.toast { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); background: var(--inverse-surface); color: var(--inverse-on-surface); border-radius: 16px; padding: 10px 14px; font-size: 14px; box-shadow: 0 8px 24px rgba(0,0,0,0.5); max-width: calc(100% - 32px); }
+.skel { background: var(--surface-container-high); border-radius: 8px; animation: pulse 2s ease-in-out infinite; }
 .stale { opacity: 0.55; transition: opacity 200ms ease; }
-@keyframes enter { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes enter { from { opacity: 0; } to { opacity: 1; } }
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes pulse { 50% { opacity: 0.5; } }
-@media (prefers-reduced-motion: reduce) { .card, .toast { animation: none; } .skel { animation: none; } }
-@media (max-width: 480px) { #app { padding: 16px; border-radius: 24px; } .card { padding: 16px; } .hero h1 { font-size: 26px; line-height: 32px; } }
+@media (prefers-reduced-motion: reduce) { .list, .skel { animation: none; } }
+@media (pointer: coarse) { .chip, .back, .text { height: 40px; } .back { width: 40px; } .row { min-height: 44px; } }
+.narrow { display: none; }
+@media (max-width: 480px) { .wide { display: none; } .narrow { display: inline; } }
 </style>
 </head>
 <body>
@@ -114,11 +92,12 @@ a.row:hover, button.row:hover { background: rgba(236,225,212,0.08); }
 <script>
 (function () {
   "use strict";
-  var ICONS = { "130": "data:image/png;base64,__ML_ICON__", "525": "data:image/png;base64,__PGR_ICON__" };
   var UNIT = { "130": ["diamond", "diamonds"], "525": ["RC", "RC"] };
+  var SITE = "https://scrape.govrse.app";
   var GAME_NAMES = { "130": "Mobile Legends", "525": "PGR" };
   var root = document.getElementById("app");
-  var state = { view: document.documentElement.getAttribute("data-view"), data: null, error: null, busy: false, game: "130", input: null, showAllPacks: false, history: [] };
+  var state = { view: document.documentElement.getAttribute("data-view"), data: null, error: null, busy: false, game: "130", input: null, tab: null, rows: 5, history: [] };
+  var ROWS = state.rows;
   if (state.view.indexOf("__") === 0) state.view = "market";
 
   // ------------------------------------------------------------------ host bridge (MCP Apps, JSON-RPC over postMessage)
@@ -147,6 +126,7 @@ a.row:hover, button.row:hover { background: rgba(236,225,212,0.08); }
     if (m.method && m.id !== undefined && m.id !== null) { send({ jsonrpc: "2.0", id: m.id, result: {} }); return; }
     if (m.method === "ui/notifications/tool-input") { state.input = (m.params && m.params.arguments) || {}; if (state.input.gameId || state.input.game) state.game = String(state.input.gameId || state.input.game); render(); }
     else if (m.method === "ui/notifications/tool-result") onResult(m.params || {});
+    else if (m.method === "ui/notifications/host-context-changed") theme(m.params);
     else if (m.method === "ui/notifications/tool-cancelled") { state.error = "The call was cancelled."; render(); }
   });
   function resultData(result) {
@@ -159,8 +139,12 @@ a.row:hover, button.row:hover { background: rgba(236,225,212,0.08); }
   function onResult(params) {
     try { setData(resultData(params)); } catch (e) { state.error = e.message; render(); }
   }
+  /** A seller's offers for the list: more of them than the chat's own call asks for. */
+  function allOffers(args) { args.topDeals = 30; return callTool("get_snapshot", args).then(function (d) { d.full = true; return d; }); }
   function callTool(name, args) { return request("tools/call", { name: name, arguments: args || {} }).then(resultData); }
   function openLink(url) { if (!url) return; request("ui/open-link", { url: url }).catch(function () { window.open(url, "_blank", "noopener"); }); }
+  /** Browsers paint an iframe opaque when its color-scheme differs from the page around it; the look itself stays dark. */
+  function theme(context) { if (context && /^(light|dark)$/.test(context.theme)) document.documentElement.style.colorScheme = context.theme; }
   var lastSize = "";
   function reportSize() {
     var h = Math.ceil(document.documentElement.getBoundingClientRect().height), w = Math.ceil(document.documentElement.getBoundingClientRect().width);
@@ -169,7 +153,7 @@ a.row:hover, button.row:hover { background: rgba(236,225,212,0.08); }
   }
   if (window.ResizeObserver) new ResizeObserver(reportSize).observe(document.body);
   request("ui/initialize", { appInfo: { name: "goscrape", version: "1.0.0" }, appCapabilities: { availableDisplayModes: ["inline"] }, protocolVersion: "2026-01-26" })
-    .then(function () { notify("ui/notifications/initialized", {}); })
+    .then(function (r) { theme(r && r.hostContext); notify("ui/notifications/initialized", {}); })
     .catch(function () {});
 
   // ------------------------------------------------------------------ formatting (the website's voice: client/src/lib/format.ts)
@@ -190,65 +174,69 @@ a.row:hover, button.row:hover { background: rgba(236,225,212,0.08); }
     if (s < 7 * 86400) return Math.round(s / 86400) + " days ago";
     return new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
   }
-  function initial(name) { return esc(String(name || "?").trim().charAt(0).toUpperCase() || "?"); }
   var SVG = {
-    out: '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M7 7h10v10"/></svg>',
+    next: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>',
+    out: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg>',
     check: '<svg class="state done" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
     x: '<svg class="state failed" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>',
-    minus: '<svg class="state quiet" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"/></svg>',
-    spin: '<svg class="state spin" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-6.22-8.56"/></svg>',
-    refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16M3 12a9 9 0 0 1 15.5-6.2L21 8M21 3v5h-5M3 21v-5h5"/></svg>'
+    minus: '<svg class="state none" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"/></svg>',
+    spin: '<svg class="state spin" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-6.22-8.56"/></svg>'
   };
   function wordmark() {
-    return '<span class="wordmark" aria-label="goscrape"><span class="go">g</span><svg viewBox="0 0 576 552" aria-hidden="true"><path fill-rule="evenodd" d="M288 0a276 276 0 1 0 .01 0Z M210 138h156l91 93-169 183-169-183 91-93Z"/></svg><span>scrape</span></span>';
+    return '<span class="wordmark" aria-hidden="true"><span class="go">g</span><svg viewBox="0 0 576 552" aria-hidden="true"><path fill-rule="evenodd" d="M288 0a276 276 0 1 0 .01 0Z M210 138h156l91 93-169 183-169-183 91-93Z"/></svg><span>scrape</span></span>';
   }
-  function pills(active) {
-    return '<div class="pills" role="group" aria-label="Game">' + ["130", "525"].map(function (id) {
-      return '<button class="pill" data-act="game" data-game="' + id + '" aria-pressed="' + (id === active) + '"' + (state.busy ? " disabled" : "") + ">" + GAME_NAMES[id] + "</button>";
-    }).join("") + "</div>";
+  function off() { return state.busy ? " disabled" : ""; }
+  /** The answer to what was asked: what it is, a headline, its number, one line of detail, and at most one button. */
+  function answer(o) {
+    return '<div class="answer">' + (state.history.length ? '<button class="back" data-act="back" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>' : "") +
+      '<div class="grow">' + (o.what ? '<div class="what">' + o.what + "</div>" : "") + '<h1 class="tabular">' + o.title + "</h1>" +
+      (o.main ? '<div class="main tabular ' + (o.tone || "") + '">' + o.main + "</div>" : "") +
+      (o.line ? '<div class="line tabular">' + o.line + "</div>" : "") + "</div>" + (o.button || "") + "</div>";
   }
-  function top(withPills) {
-    var back = state.history.length ? '<button class="back" data-act="back" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>' : "";
-    return '<div class="top"><div class="lead">' + back + wordmark() + "</div>" + (withPills ? pills(state.game) : "") + "</div>";
+  function buy(o) { return o && o.listingUrl ? '<a class="btn" href="' + esc(o.listingUrl) + '" data-link="' + esc(o.listingUrl) + '" title="' + (o.linkIsStorePage ? "Open the seller\u2019s store on Kaleoz" : "Open this pack on Kaleoz") + '">Buy' + SVG.out + "</a>" : ""; }
+  function act(name, text, cls, extra) { return '<button class="' + cls + '" data-act="' + name + '"' + (extra || "") + off() + ">" + text + "</button>"; }
+  /** The last line: the logo, which opens the same view on the website, how old the prices are, and the quiet buttons. */
+  function foot(text, buttons, url) {
+    return '<div class="foot"><button class="text" data-link="' + esc(url || SITE) + '" title="Open goscrape" aria-label="Open goscrape">' + wordmark() + '</button><div class="grow tabular">' + text + "</div>" + (buttons || "") + "</div>";
   }
-  function hero(o) {
-    return '<div class="hero">' +
-      '<div class="tile"><img alt="" src="' + (ICONS[state.game] || ICONS["130"]) + '"></div>' +
-      '<h1 class="tabular">' + o.title + "</h1>" +
-      (o.status ? '<div class="status tabular ' + (o.tone || "") + '">' + o.status + "</div>" : "") +
-      (o.line ? '<div class="line">' + o.line + "</div>" : "") +
-      (o.chip ? '<div class="chip"><b class="tabular">' + o.chip[0] + "</b><span>" + o.chip[1] + "</span></div>" : "") +
-      "</div>";
+  function switchGame() {
+    var other = state.game === "130" ? "525" : "130";
+    return '<button class="text" data-act="game" data-game="' + other + '"' + off() + '><span class="wide">Switch to ' + GAME_NAMES[other] + '</span><span class="narrow">' + (other === "130" ? "ML" : "PGR") + "</span></button>";
   }
-  function card(title, body, aside) { return '<section class="card"><h2><span>' + title + "</span>" + (aside ? "<small>" + aside + "</small>" : "") + '</h2><div class="rows">' + body + "</div></section>"; }
-  function offerTags(o) {
-    var tags = "";
-    if (o.weeklyPass) tags += '<span class="tag">over 7 days</span>';
-    if (o.oneTimePerAccount) tags += '<span class="tag gold">once per account</span>';
-    if (o.linkIsStorePage) tags += '<span class="tag">store page</span>';
-    return tags;
+  function forDiamonds(o) { return count(o.quantity) + " " + unit(num(o.quantity)) + " for " + euro(o.price); }
+  function once(o) { return o.oneTimePerAccount ? '<span class="once" title="Works once per game account">1×</span>' : ""; }
+
+  /** One line of a list: a name, what goes with it, and the number to compare. */
+  function row(o) {
+    var tag = o.link ? "a" : o.seller ? "button" : "div";
+    return "<" + tag + ' class="row"' + (o.link ? ' href="' + esc(o.link) + '" data-link="' + esc(o.link) + '" title="Open on Kaleoz"' : o.seller ? ' data-act="seller" data-seller="' + esc(o.seller) + '"' + off() : "") + ">" +
+      '<span class="name tabular">' + o.name + "</span>" + (o.tag || "") + '<span class="info tabular">' + (o.info || "") + "</span>" +
+      (o.value ? '<span class="val tabular' + (o.best ? " best" : "") + '">' + o.value + "</span>" : "") + (o.icon || (o.link ? SVG.out : o.seller ? SVG.next : "")) + "</" + tag + ">";
   }
-  /** One offer: what it is, who sells it, the price and € per diamond; opens on Kaleoz. */
-  function offerRow(o, opts) {
-    opts = opts || {};
-    var q = num(o.quantity);
-    var label = opts.label || (q ? count(q) + " " + unit(q) : esc(o.itemName));
-    var detail = opts.detail || (esc(o.seller ? o.seller + " · " : "") + esc(o.itemName));
-    return '<a class="row" href="' + esc(o.listingUrl) + '" data-link="' + esc(o.listingUrl) + '" title="Open on Kaleoz">' +
-      (opts.avatar ? '<div class="avatar">' + initial(o.seller) + "</div>" : '<div class="thumb tabular">' + (q && q < 100000 ? esc(shortCount(q)) : '<img alt="" src="' + ICONS[state.game] + '">') + "</div>") +
-      '<div class="grow"><div class="label">' + label + offerTags(o) + '</div><div class="detail">' + detail + "</div></div>" +
-      '<div class="value"><div class="v tabular' + (opts.best ? " best" : "") + '">' + (opts.value || euro(o.price)) + '</div><div class="d tabular">' + (opts.valueDetail || (o.pricePerDiamond != null ? ppd(o.pricePerDiamond) + " " + perUnit() : "")) + "</div></div>" +
-      SVG.out + "</a>";
+  /** A list starts short and grows by tapping. `items` are row() inputs. */
+  function list(items, o) {
+    o = o || {};
+    var shown = items.slice(0, state.rows), left = items.length - shown.length;
+    return '<div class="list">' + (o.left || o.right ? '<div class="cap"><span>' + (o.left || "") + "</span><span>" + (o.right || "") + "</span></div>" : "") +
+      shown.map(row).join("") +
+      (left > 0 ? '<button class="text" style="margin-left:-8px" data-act="more">Show ' + (left > 10 ? "10 more of " + left : left + " more") + "</button>" : "") +
+      notes((shown.some(function (i) { return i.tag; }) ? ["1× works once per game account."] : []).concat(o.notes || [])) + "</div>";
   }
-  function shortCount(q) { return q >= 10000 ? Math.round(q / 1000) + "k" : String(q); }
+  /** Chips that open one list at a time; everything stays closed until it is tapped. */
+  function chips(tabs) {
+    tabs = tabs.filter(function (t) { return t && t.items.length; });
+    if (!tabs.length) return "";
+    var open = tabs.filter(function (t) { return t.id === state.tab; })[0];
+    return '<div class="chips">' + tabs.map(function (t) { return '<button class="chip" data-act="tab" data-tab="' + t.id + '" aria-expanded="' + (t === open) + '">' + t.name + "</button>"; }).join("") + "</div>" +
+      (open ? list(open.items, open) : "");
+  }
   /** The tools' notes are written for the AI (field names, "call mark_offer_used"); the app shows only the plain ones. */
-  function forPeople(list) {
+  function forPeople(items) {
     var out = [];
-    (list || []).forEach(function (n) { String(n).split(/(?<=\.)\s+/).forEach(function (s) { if (!/\b[a-z]+[A-Z]\w*\b|\w_\w|\b[Cc]all\b/.test(s)) out.push(s); }); });
+    (items || []).forEach(function (n) { String(n).split(/(?<=\.)\s+/).forEach(function (s) { if (!/\b[a-z]+[A-Z]\w*\b|\w_\w|\b[Cc]all\b/.test(s)) out.push(s); }); });
     return out;
   }
-  function notes(list) { return list && list.length ? '<div class="notes">' + list.map(function (n) { return "<div>" + esc(n) + "</div>"; }).join("") + "</div>" : ""; }
-  function siteButton(url, text) { return url ? '<button class="btn text" data-link="' + esc(url) + '">' + (text || "Open goscrape") + "</button>" : ""; }
+  function notes(items) { return items && items.length ? '<div class="notes">' + items.map(esc).join(" ") + "</div>" : ""; }
 
   // ------------------------------------------------------------------ views
   function viewOf(d) {
@@ -264,7 +252,9 @@ a.row:hover, button.row:hover { background: rgba(236,225,212,0.08); }
     state.error = null;
     state.data = d;
     if (d) {
-      state.view = viewOf(d);
+      var view = viewOf(d);
+      if (view !== state.view) { state.tab = null; state.rows = ROWS; }
+      state.view = view;
       if (d.gameId) state.game = String(d.gameId);
     }
     render();
@@ -275,51 +265,38 @@ a.row:hover, button.row:hover { background: rgba(236,225,212,0.08); }
     var best = d.bestOverall;
     var sellers = d.sellers || [];
     var newest = sellers.reduce(function (a, s) { return !a || Date.parse(s.createdAt) > Date.parse(a) ? s.createdAt : a; }, null);
-    var html = top(true);
-    html += best
-      ? hero({ title: esc(best.seller), status: ppd(best.pricePerDiamond) + " " + perUnit(), line: "Cheapest right now · " + count(best.quantity) + " " + unit(best.quantity) + " for " + euro(best.price) + (best.region ? " · " + esc(best.region) : ""), chip: [sellers.length + " sellers", "updated " + ago(newest)] })
-      : hero({ title: "No prices yet", status: "Scrape to get them", tone: "muted" });
-    html += '<div class="actions"><button class="btn primary" data-act="scrape"' + (state.busy ? " disabled" : "") + ">" + SVG.refresh + "Scrape now</button>" + siteButton(d.appUrl, "Open the market") + "</div>";
+    var per = "€ " + perUnit();
 
-    // Seller tiles: each seller's best € per diamond among packs that arrive at once (as the hero), and packs won.
-    var bestBy = {};
-    (d.perPack || []).forEach(function (row) {
-      [row.best].concat(row.others || []).forEach(function (o) {
+    // Each seller's best € per diamond among packs that arrive at once, and the packs it is cheapest on.
+    var bestBy = {}, passBy = {}, wins = {};
+    (d.perPack || []).forEach(function (p) {
+      [p.best].concat(p.others || []).forEach(function (o) {
         if (!o || o.weeklyPass) return;
         var cur = bestBy[o.sellerId];
-        if (!cur || num(o.pricePerDiamond) < num(cur.pricePerDiamond)) bestBy[o.sellerId] = { pricePerDiamond: o.pricePerDiamond, price: o.price, quantity: o.quantity != null ? o.quantity : row.quantity };
+        if (!cur || num(o.pricePerDiamond) < num(cur.pricePerDiamond)) bestBy[o.sellerId] = { pricePerDiamond: o.pricePerDiamond, price: o.price, quantity: o.quantity != null ? o.quantity : p.quantity };
       });
     });
-    var passBy = {}; (d.weeklyPasses || []).forEach(function (o) { if (!passBy[o.sellerId] || num(o.price) < num(passBy[o.sellerId].price)) passBy[o.sellerId] = o; });
-    var wins = {}; (d.packsWon || []).forEach(function (w) { wins[w.sellerId] = w.packsWon; });
-    var packs = (d.perPack || []).length;
-    var ordered = sellers.slice().sort(function (a, b) { return (num((bestBy[a.sellerId] || {}).pricePerDiamond) || 9) - (num((bestBy[b.sellerId] || {}).pricePerDiamond) || 9); });
-    if (ordered.length) {
-      html += '<section class="card"><h2><span>Sellers</span><small>wins of ' + packs + " packs</small></h2><div class=\"tiles\">" + ordered.map(function (s, i) {
-        var b = bestBy[s.sellerId];
-        return '<button class="stile" data-act="seller" data-seller="' + esc(s.sellerId) + '"><div class="avatar">' + initial(s.seller) + '</div><div class="n">' + esc(s.seller) + "</div>" +
-          (b ? '<div class="p tabular' + (i === 0 ? " best" : "") + '">' + ppd(b.pricePerDiamond) + " " + perUnit() + '</div><div class="m tabular">' + count(b.quantity) + " for " + euro(b.price) + "</div>"
-            : passBy[s.sellerId] ? '<div class="p tabular" style="color:var(--on-surface-variant)">Weekly pass only</div><div class="m tabular">' + euro(passBy[s.sellerId].price) + " · over 7 days</div>"
-            : '<div class="p" style="color:var(--on-surface-variant)">No prices</div>') +
-          '<div class="m">wins ' + (wins[s.sellerId] || 0) + " · " + ago(s.createdAt) + "</div></button>";
-      }).join("") + "</div></section>";
-    }
+    (d.weeklyPasses || []).forEach(function (o) { if (!passBy[o.sellerId] || num(o.price) < num(passBy[o.sellerId].price)) passBy[o.sellerId] = o; });
+    (d.packsWon || []).forEach(function (w) { wins[w.sellerId] = w.packsWon; });
+    function rank(s) { return bestBy[s.sellerId] ? num(bestBy[s.sellerId].pricePerDiamond) : passBy[s.sellerId] ? 8 : 9; }
+    var missing = (d.missing || []).length ? ["Not scraped yet: " + d.missing.join(", ") + "."] : [];
 
-    if ((d.topDeals || []).length) html += card("Best € " + perUnit(), d.topDeals.map(function (o, i) { return offerRow(o, { best: i === 0 }); }).join(""), "packs that arrive at once");
-    if ((d.weeklyPasses || []).length) html += card("Weekly Diamond Pass", d.weeklyPasses.slice(0, 5).map(function (o, i) { return offerRow(o, { label: esc(o.seller), detail: esc(o.itemName) + " · 80 now, 20 a day", avatar: true, best: i === 0 }); }).join(""), "220 over 7 days");
-
-    var rows = (d.perPack || []).slice().sort(function (a, b) { return num(a.quantity) - num(b.quantity); });
-    if (rows.length) {
-      var shown = state.showAllPacks ? rows : rows.slice(0, 8);
-      html += card("Every pack", shown.map(function (row) {
-        var others = (row.others || []).slice(0, 3).map(function (o) { return esc(o.seller) + " " + euro(o.price); }).join(" · ");
-        return offerRow(row.best, { detail: esc(row.best.seller) + (others ? ' <span style="color:var(--outline)">· ' + others + "</span>" : ""), best: (row.others || []).length > 0 });
-      }).join("") + (rows.length > 8 ? '<button class="btn text more" data-act="allpacks">' + (state.showAllPacks ? "Fewer packs" : "All " + rows.length + " packs") + "</button>" : ""), "cheapest seller for each size");
-    }
-    if ((d.bundles || []).length) html += card("Bundles and passes", d.bundles.map(function (b) { return offerRow(b.best, { label: esc(b.name), detail: esc(b.best.seller) + (b.others && b.others.length ? " · " + b.others.length + " more" : ""), valueDetail: b.sellerCount + (b.sellerCount === 1 ? " seller" : " sellers") }); }).join(""));
-    var missing = (d.missing || []).length ? ["No snapshot yet: " + d.missing.join(", ") + "."] : [];
-    html += notes(missing.concat(forPeople(d.notes)).concat(sellers.length ? ["Prices from each seller's latest scrape, card fee included. Country-only offers and packs over 2,000 diamonds are left out, as on the website."] : []));
-    return html;
+    return (best
+      ? answer({ what: "Cheapest for " + GAME_NAMES[state.game], title: esc(best.seller), main: ppd(best.pricePerDiamond) + " " + perUnit(), line: forDiamonds(best) + (best.oneTimePerAccount ? " · once per account" : ""), button: buy(best) })
+      : answer({ what: GAME_NAMES[state.game], title: "No prices yet", main: "Scrape to get them", tone: "muted" })) +
+      chips([
+        { id: "deals", name: "Best deals", right: per, items: (d.topDeals || []).map(function (o, i) { return { name: esc(o.seller), tag: once(o), info: forDiamonds(o), value: ppd(o.pricePerDiamond), best: i === 0, link: o.listingUrl }; }) },
+        { id: "sellers", name: "Sellers", right: per, notes: missing, items: sellers.slice().sort(function (a, b) { return rank(a) - rank(b); }).map(function (s, i) {
+          var b = bestBy[s.sellerId], pass = passBy[s.sellerId], won = wins[s.sellerId];
+          return { name: esc(s.seller), seller: s.sellerId, info: b ? forDiamonds(b) + (won ? '<span class="wide"> · cheapest on ' + won + (won === 1 ? " pack" : " packs") + "</span>" : "") : pass ? "Weekly pass " + euro(pass.price) : "Nothing for global accounts", value: b ? ppd(b.pricePerDiamond) : "", best: i === 0 && !!b };
+        }) },
+        { id: "sizes", name: "Pack sizes", right: per, notes: state.game === "130" ? ["Packs over 2,000 diamonds are left out."] : [], items: (d.perPack || []).slice().sort(function (a, b) { return num(a.quantity) - num(b.quantity); }).map(function (p) {
+          return { name: count(p.quantity) + " " + unit(num(p.quantity)), tag: once(p.best), info: [p.best].concat(p.others || []).slice(0, 4).map(function (o) { return esc(o.seller) + " " + euro(o.price); }).join(" · "), value: ppd(p.best.pricePerDiamond), link: p.best.listingUrl };
+        }) },
+        { id: "weekly", name: "Weekly pass", left: "220 diamonds over 7 days: 80 now, then 20 a day", items: (d.weeklyPasses || []).map(function (o, i) { return { name: esc(o.seller), info: ppd(o.pricePerDiamond) + " " + perUnit(), value: euro(o.price), best: i === 0, link: o.listingUrl }; }) },
+        { id: "bundles", name: "Bundles", items: (d.bundles || []).map(function (b) { return { name: esc(b.name), tag: once(b.best), info: esc(b.best.seller), value: euro(b.best.price), link: b.best.listingUrl }; }) }
+      ]) +
+      foot(newest ? "Updated " + ago(newest) : "", switchGame() + act("scrape", "Scrape now", "text"), d.appUrl);
   }
 
   var pollTimer = null, pollStarted = 0;
@@ -339,121 +316,126 @@ a.row:hover, button.row:hover { background: rgba(236,225,212,0.08); }
     if (s.status === "scraping" || s.status === "saving") return SVG.spin;
     return SVG.minus;
   }
+  function names(items) { return items.map(function (s) { return esc(s.name); }).join(", "); }
   function scrapeView(d) {
-    var html = top(false);
-    if (!d || d.job === null) return html + hero({ title: "No scrapes yet", status: "Start one to get prices", tone: "muted" }) + '<div class="actions"><button class="btn primary" data-act="scrape">' + SVG.refresh + "Scrape now</button></div>";
+    if (!d || d.job === null) return answer({ title: "No scrapes yet", main: "Start one to get prices", tone: "muted", button: act("scrape", "Scrape now", "btn") });
     var active = d.status === "queued" || d.status === "running";
     var sellers = d.sellers || [];
-    var finished = sellers.filter(function (s) { return ["done", "empty", "failed", "stopped"].indexOf(s.status) >= 0; }).length;
+    var by = function (status) { return sellers.filter(function (s) { return s.status === status; }); };
+    var finished = sellers.length - by("waiting").length - by("scraping").length - by("saving").length;
     var listings = sellers.reduce(function (sum, s) { return sum + (s.listings || 0); }, 0);
-    var title = d.status === "queued" ? "Waking the server…" : active ? "Scraping " + esc(GAME_NAMES[d.gameId] || d.gameName) + "…" : d.status === "done" ? "Scrape finished" : d.status === "failed" ? "Scrape failed" : "Scrape stopped";
-    var status = d.status === "queued" ? "about 35 s, then it starts" : active ? d.percent + "%" : d.status === "done" ? listings.toLocaleString("en-US") + " listings saved" : esc(d.error || "");
-    html += hero({ title: title, status: status, tone: d.status === "failed" ? "error" : d.status === "done" || active ? "" : "muted", line: active ? finished + " of " + sellers.length + " sellers · " + listings.toLocaleString("en-US") + " listings so far" : "Scrape " + d.jobId + " · " + ago(d.finishedAt || d.createdAt) });
-    html += '<section class="card"><h2><span>' + esc(d.gameName || GAME_NAMES[d.gameId]) + "</span><small>" + (d.pagesTotal ? d.pagesDone + " of " + d.pagesTotal + " pages" : "") + "</small></h2>" +
-      '<div class="bar" role="progressbar" aria-valuenow="' + (d.percent || 0) + '" aria-valuemin="0" aria-valuemax="100"><i style="width:' + (d.status === "done" ? 100 : d.percent || 0) + '%"></i></div><div class="rows">' +
-      sellers.map(function (s) {
-        return '<div class="row"><div class="avatar">' + initial(s.name) + '</div><div class="grow"><div class="label">' + esc(s.name) + '</div><div class="detail">' + esc(cap(s.progress)) + "</div></div>" + sellerState(s) + "</div>";
-      }).join("") + "</div></section>";
-    html += '<div class="actions">' + (active
-      ? '<button class="btn outline" data-act="stop" data-job="' + d.jobId + '">Stop</button>'
-      : '<button class="btn primary" data-act="market" data-game="' + esc(d.gameId) + '">See who\u2019s cheapest</button><button class="btn tonal" data-act="scrape">' + SVG.refresh + "Scrape again</button>") + "</div>";
-    return html;
+    var game = esc(GAME_NAMES[d.gameId] || d.gameName);
+    var now = by("scraping").concat(by("saving")), fresh = sellers.filter(function (s) { return s.isNew; }), failed = by("failed");
+    var line = active ? (d.status === "queued" ? "" : finished + " of " + sellers.length + " sellers" + (now.length ? " · " + names(now) : ""))
+      : [failed.length ? "Couldn\u2019t read " + names(failed) : "", fresh.length ? "New: " + names(fresh) : ""].filter(Boolean).join(" · ");
+    return answer({
+      what: active ? game : game + " · " + ago(d.finishedAt || d.createdAt),
+      title: d.status === "queued" ? "Waking the server…" : active ? "Scraping…" : d.status === "done" ? "Scrape finished" : d.status === "failed" ? "Scrape failed" : "Scrape stopped",
+      main: d.status === "queued" ? "About 35 s, then it starts" : active ? d.percent + "%" : d.status === "done" ? count(listings) + " packs from " + by("done").length + " sellers" : esc(d.error || count(listings) + " packs saved"),
+      tone: d.status === "failed" ? "error" : d.status === "queued" || d.status === "stopped" ? "muted" : "",
+      line: line,
+      button: active ? act("stop", "Stop", "btn outline", ' data-job="' + d.jobId + '"') : act("market", "Who\u2019s cheapest", "btn", ' data-game="' + esc(d.gameId) + '"')
+    }) +
+      (active ? '<div class="bar" role="progressbar" aria-label="Scrape progress" aria-valuenow="' + (d.percent || 0) + '" aria-valuemin="0" aria-valuemax="100"><i style="width:' + (d.percent || 0) + '%"></i></div>' : "") +
+      chips([{ id: "progress", name: "Sellers", items: sellers.map(function (s) { return { name: esc(s.name), info: esc(cap(String(s.progress || "").replace(/ \(snapshot \d+\)/, ""))), icon: sellerState(s) }; }) }]) +
+      foot("", active ? "" : act("scrape", "Scrape again", "text"));
   }
   function cap(text) { text = String(text || ""); return text.charAt(0).toUpperCase() + text.slice(1); }
 
+  function packRow(p) {
+    return { name: (p.count > 1 ? p.count + " × " : "") + count(p.quantity) + " " + unit(num(p.quantity)), tag: once(p), info: esc(p.seller), value: euro(p.subtotal), link: p.listingUrl };
+  }
   function planView(d) {
-    var html = top(false);
-    var b = d.best;
-    var what = d.budget !== undefined ? "for " + euro(d.budget) : "for at least " + count(d.target) + " " + unit(d.target);
-    if (!b) return html + hero({ title: "Not possible", status: esc(d.message || ""), tone: "error", line: "Best buy " + what }) + notes(d.notes);
-    html += hero({
-      title: count(b.diamonds) + " " + unit(b.diamonds),
-      status: euro(b.totalPrice) + " · " + ppd(b.pricePerDiamond) + " " + perUnit(),
-      line: "Best buy " + what + " · " + b.packCount + (b.packCount === 1 ? " pack" : " packs") + " from " + b.sellers.length + (b.sellers.length === 1 ? " seller" : " sellers") + (b.leftover !== undefined ? " · " + euro(b.leftover) + " left" : "")
+    var b = d.best, one = d.bestFromOneSeller;
+    var what = d.budget !== undefined ? "Best buy for " + euro(d.budget) : "Cheapest way to " + count(d.target) + " " + unit(d.target);
+    if (!b) return answer({ what: what, title: "Not possible", main: esc(cap(String(d.message || "").replace(/^Not possible:\s*/, ""))), tone: "muted" }) + foot("");
+    var html = answer({
+      what: what,
+      title: count(b.diamonds) + " " + unit(b.diamonds) + " for " + euro(b.totalPrice),
+      main: ppd(b.pricePerDiamond) + " " + perUnit(),
+      line: b.sellers.length > 1 ? "One order from each of " + b.sellers.length + " sellers" : "One order from " + esc(b.sellers[0])
     });
-    html += card("Buy these", b.packs.map(function (p) {
-      return offerRow({ seller: p.seller, itemName: p.itemName, quantity: p.quantity, listingUrl: p.listingUrl, oneTimePerAccount: p.oneTimePerAccount, linkIsStorePage: p.linkIsStorePage },
-        { label: (p.count > 1 ? p.count + " × " : "") + count(p.quantity) + " " + unit(p.quantity), value: euro(p.subtotal), valueDetail: p.count > 1 ? euro(p.unitPrice) + " each" : ppd(p.pricePerDiamond) + " " + perUnit() });
-    }).join(""), b.sellers.length > 1 ? "one order per seller" : "one order");
-    var one = d.bestFromOneSeller;
-    if (one && b.sellers.length > 1) {
-      html += card("From one seller", '<div class="row"><div class="avatar">' + initial(one.seller) + '</div><div class="grow"><div class="label">' + esc(one.seller) + '</div><div class="detail">' + count(one.diamonds) + " " + unit(one.diamonds) + " in one order</div></div><div class=\"value\"><div class=\"v tabular\">" + euro(one.totalPrice) + '</div><div class="d tabular">' + ppd(one.pricePerDiamond) + " " + perUnit() + "</div></div></div>" +
-        one.packs.map(function (p) { return offerRow({ seller: p.seller, itemName: p.itemName, quantity: p.quantity, listingUrl: p.listingUrl, oneTimePerAccount: p.oneTimePerAccount }, { label: (p.count > 1 ? p.count + " × " : "") + count(p.quantity) + " " + unit(p.quantity), value: euro(p.subtotal), detail: esc(p.itemName) }); }).join(""));
-    }
-    if ((d.perSeller || []).length > 1) html += card("Each seller alone", d.perSeller.map(function (s, i) {
-      return '<div class="row"><div class="avatar">' + initial(s.seller) + '</div><div class="grow"><div class="label">' + esc(s.seller) + '</div><div class="detail tabular">' + count(s.diamonds) + " " + unit(s.diamonds) + '</div></div><div class="value"><div class="v tabular' + (i === 0 ? " best" : "") + '">' + euro(s.totalPrice) + '</div><div class="d tabular">' + ppd(s.pricePerDiamond) + " " + perUnit() + "</div></div></div>";
-    }).join(""));
-    return html + notes(forPeople(d.notes));
+    // The packs are the answer here, so they are open; the other ways to buy take their place when tapped.
+    var plans = [
+      { id: "mix", name: "Cheapest", items: b.packs.map(packRow) },
+      one && b.sellers.length > 1 && { id: "one", name: "One seller", left: esc(one.seller) + ": " + count(one.diamonds) + " " + unit(one.diamonds) + " for " + euro(one.totalPrice), right: ppd(one.pricePerDiamond) + " " + perUnit(), items: one.packs.map(packRow) },
+      (d.perSeller || []).length > 1 && { id: "each", name: "Every seller", right: "€ " + perUnit(), items: d.perSeller.map(function (s, i) { return { name: esc(s.seller), info: count(s.diamonds) + " " + unit(s.diamonds) + " for " + euro(s.totalPrice), value: ppd(s.pricePerDiamond), best: i === 0 }; }) }
+    ].filter(Boolean);
+    if (!state.tab) state.tab = "mix";
+    var newest = (d.snapshots || []).map(function (s) { return Date.parse(s.createdAt); }).filter(isFinite).sort(function (x, y) { return y - x; })[0];
+    return html + (plans.length > 1 ? chips(plans) : list(plans[0].items)) + foot(newest ? "Updated " + ago(new Date(newest).toISOString()) : "");
   }
 
   function snapshotView(d) {
-    var html = top(false);
     var deals = d.topDeals || [];
-    var best = deals.find ? deals.filter(function (o) { return !o.weeklyPass; })[0] || deals[0] : deals[0];
-    html += hero({
+    // As in the market, packs that arrive at once and up to 2,000 diamonds lead; weekly passes and bigger packs follow.
+    var group = function (o) { return o.weeklyPass ? 1 : state.game === "130" && num(o.quantity) > 2000 ? 2 : 0; };
+    deals = deals.slice().sort(function (a, b) { return group(a) - group(b); });
+    var best = d.bestOverall || deals[0];
+    var isBest = function (o) { return o.listingUrl === best.listingUrl && o.itemName === best.itemName; };
+    if (best && !deals.some(isBest)) deals.unshift(best);
+    return answer({
+      what: GAME_NAMES[state.game] + " · " + count(d.itemCount) + " packs",
       title: esc(d.seller || "Seller " + d.sellerId),
-      status: best ? ppd(best.pricePerDiamond) + " " + perUnit() : "No offers",
+      main: best ? ppd(best.pricePerDiamond) + " " + perUnit() : "No packs for global accounts",
       tone: best ? "" : "muted",
-      line: (best ? count(best.quantity) + " " + unit(best.quantity) + " for " + euro(best.price) + " · " : "") + d.itemCount + " listings · scraped " + ago(d.createdAt),
-    });
-    html += '<div class="actions">' + siteButton(d.appUrl, "Open on goscrape") + "</div>";
-    if (deals.length) html += card("Best offers", deals.map(function (o, i) { return offerRow(o, { detail: esc(o.itemName), best: i === 0 }); }).join(""), "by € " + perUnit());
-    var extra = d.hiddenRegional ? [d.hiddenRegional.toLocaleString("en-US") + " offers for one country's accounts (Indonesia, United States, …) are left out."] : [];
-    return html + notes(extra.concat(forPeople(d.notes)));
+      line: best ? (best.weeklyPass ? "Weekly pass, 220 diamonds over 7 days for " + euro(best.price) : forDiamonds(best)) + (best.oneTimePerAccount ? " · once per account" : "") : "",
+      button: buy(best)
+    }) +
+      chips([{ id: "offers", name: "Best offers", right: "€ " + perUnit(), items: deals.map(function (o) { return { name: o.weeklyPass ? "Weekly pass" : num(o.quantity) ? count(o.quantity) + " " + unit(num(o.quantity)) : esc(o.itemName), tag: once(o), info: euro(o.price) + (o.weeklyPass ? " · over 7 days" : ""), value: ppd(o.pricePerDiamond), best: isBest(o), link: o.listingUrl }; }),
+        notes: d.hiddenRegional ? [count(d.hiddenRegional) + " packs for other countries are left out."] : [] }]) +
+      foot("Updated " + ago(d.createdAt), "", d.appUrl);
   }
 
   function overviewView(d) {
-    var html = top(true);
     var sellers = d.sellers || [];
-    var last = d.scrape && (d.scrape.active || d.scrape.last);
-    html += hero({
+    var running = d.scrape && d.scrape.active, last = running || d.scrape && d.scrape.last;
+    return answer({
       title: sellers.length + (sellers.length === 1 ? " seller" : " sellers"),
-      status: d.scrape && d.scrape.active ? "Scraping now…" : last ? "Last scrape " + ago(last.finishedAt || last.createdAt) : "Never scraped",
-      tone: d.scrape && d.scrape.active ? "" : "muted",
-      line: last ? esc(last.gameName || "") + " · " + esc(cap(last.status)) : "",
-    });
-    html += '<div class="actions"><button class="btn primary" data-act="scrape"' + (state.busy ? " disabled" : "") + ">" + SVG.refresh + "Scrape " + GAME_NAMES[state.game] + '</button><button class="btn tonal" data-act="market" data-game="' + state.game + '">Who\u2019s cheapest</button>' + siteButton(d.website) + "</div>";
-    html += card("Followed sellers", sellers.map(function (s) {
-      var games = (s.games || []).map(function (g) { return GAME_NAMES[g.gameId] || g.gameName; }).join(" · ");
-      return '<a class="row" href="' + esc(s.storeUrl) + '" data-link="' + esc(s.storeUrl) + '"><div class="avatar">' + initial(s.name) + '</div><div class="grow"><div class="label">' + esc(s.name) + '</div><div class="detail">' + (s.lastScrape ? "Scraped " + ago(s.lastScrape.createdAt) : "Never scraped") + (games ? " · " + esc(games) : "") + "</div></div>" + SVG.out + "</a>";
-    }).join(""), "store pages on Kaleoz");
-    return html;
+      main: running ? "Scraping now…" : last ? "Last scrape " + ago(last.finishedAt || last.createdAt) : "Never scraped",
+      tone: running ? "" : "muted",
+      button: act("market", "Who\u2019s cheapest", "btn", ' data-game="' + state.game + '"')
+    }) +
+      chips([{ id: "followed", name: "Sellers", items: sellers.map(function (s) {
+        var games = (s.games || []).map(function (g) { return GAME_NAMES[g.gameId] || esc(g.gameName); }).join(" · ");
+        return { name: esc(s.name), info: games, value: '<span class="quiet" style="font-weight:400;font-size:14px">' + (s.lastScrape ? ago(s.lastScrape.createdAt) : "never scraped") + "</span>", link: s.storeUrl };
+      }) }]) +
+      foot("", switchGame() + act("scrape", "Scrape now", "text"), d.website);
   }
 
   function loading() {
-    return top(false) + '<div class="hero"><div class="tile"><img alt="" src="' + ICONS[state.game] + '"></div><div class="skel" style="width:180px;height:30px"></div><div class="skel" style="width:140px;height:22px"></div></div>' +
-      '<section class="card">' + [1, 2, 3].map(function () { return '<div class="row"><div class="skel" style="width:40px;height:40px;border-radius:20px"></div><div class="grow"><div class="skel" style="width:60%;height:14px;margin-bottom:8px"></div><div class="skel" style="width:40%;height:12px"></div></div></div>'; }).join("") + "</section>";
+    return '<div class="answer"><div class="grow"><div class="skel" style="width:160px;height:24px;margin:3px 0"></div><div class="skel" style="width:140px;height:16px;margin:6px 0"></div><div class="skel" style="width:180px;height:14px;margin:6px 0 3px"></div></div></div>';
   }
 
+  /** Buttons are rebuilt on every render; keep the keyboard on the one it was on, and the chips where they were scrolled. */
+  function focusKey(el) { return el && root.contains(el) ? [].map.call(el.attributes, function (a) { return /^data-(act|tab|game|seller|link)$/.test(a.name) ? "[" + a.name + '="' + CSS.escape(a.value) + '"]' : ""; }).join("") : ""; }
   function render() {
-    var html;
-    if (state.error && !state.data) html = top(false) + hero({ title: "Couldn\u2019t load", status: esc(state.error), tone: "error" });
+    var html, key = focusKey(document.activeElement), strip = root.querySelector(".chips"), scrolled = strip ? strip.scrollLeft : 0;
+    if (state.error && !state.data) html = answer({ title: "Couldn\u2019t load", main: esc(state.error), tone: "error" });
     else if (!state.data) html = loading();
-    else {
-      var d = state.data;
-      html = state.view === "market" ? market(d) : state.view === "scrape" ? scrapeView(d) : state.view === "plan" ? planView(d) : state.view === "snapshot" ? snapshotView(d) : state.view === "overview" ? overviewView(d) : market(d);
-      if (state.error) html += '<div class="err">' + esc(state.error) + "</div>";
-    }
+    else html = (({ market: market, scrape: scrapeView, plan: planView, snapshot: snapshotView, overview: overviewView })[state.view] || market)(state.data);
     root.innerHTML = html;
     root.classList.toggle("stale", state.busy);
+    if ((strip = root.querySelector(".chips"))) strip.scrollLeft = scrolled;
+    if (key) { var again = root.querySelector(key); if (again) again.focus({ preventScroll: true }); }
     reportSize();
   }
 
   var toastTimer = null;
   function toast(text) {
     var old = document.querySelector(".toast"); if (old) old.remove();
-    var el = document.createElement("div"); el.className = "toast"; el.textContent = text; document.body.appendChild(el);
+    var el = document.createElement("div"); el.className = "toast"; el.setAttribute("role", "status"); el.textContent = text; document.body.appendChild(el);
     clearTimeout(toastTimer); toastTimer = setTimeout(function () { el.remove(); }, 4000);
   }
-  /** Runs a button's tool call; a new screen can go back to the one before. */
+  /** Runs a button's tool call; a new screen can go back to the one before, with the same list open. */
   function busy(task, keepHistory) {
+    var from = { view: state.view, data: state.data, game: state.game, tab: state.tab, rows: state.rows };
     state.busy = true; render();
-    var from = { view: state.view, data: state.data, game: state.game };
     return task().then(function (d) {
       state.busy = false;
       if (!keepHistory && from.data && viewOf(d) !== from.view) state.history.push(from);
       setData(d);
-    }, function (e) { state.busy = false; render(); toast(e.message); });
+    }, function (e) { state.busy = false; state.game = from.game; render(); toast(e.message); });
   }
 
   root.addEventListener("click", function (event) {
@@ -461,16 +443,26 @@ a.row:hover, button.row:hover { background: rgba(236,225,212,0.08); }
     if (!el || !root.contains(el)) return;
     event.preventDefault();
     if (el.hasAttribute("data-link")) { openLink(el.getAttribute("data-link")); return; }
-    var act = el.getAttribute("data-act");
-    if (act === "back") { var prev = state.history.pop(); if (prev) { clearTimeout(pollTimer); state.game = prev.game; state.view = prev.view; state.data = prev.data; state.error = null; render(); if (state.view === "scrape") schedulePoll(); } return; }
-    if (act === "game") { var game = el.getAttribute("data-game"); if (game === state.game && state.view === "market") return; state.game = game;
-      if (state.view === "overview") { render(); return; }
-      busy(function () { return callTool("best_value", { gameId: game }); }, true); }
-    else if (act === "market") { state.game = el.getAttribute("data-game") || state.game; busy(function () { return callTool("best_value", { gameId: state.game }); }); }
-    else if (act === "scrape") { pollStarted = 0; busy(function () { return callTool("scrape", { game: state.game }); }); }
-    else if (act === "stop") busy(function () { return callTool("stop_scrape", { jobId: Number(el.getAttribute("data-job")) }); });
-    else if (act === "seller") busy(function () { return callTool("get_snapshot", { sellerId: el.getAttribute("data-seller"), gameId: state.game }); });
-    else if (act === "allpacks") { state.showAllPacks = !state.showAllPacks; render(); }
+    var name = el.getAttribute("data-act");
+    if (name === "back") {
+      var prev = state.history.pop();
+      if (prev) { clearTimeout(pollTimer); state.game = prev.game; state.view = prev.view; state.data = prev.data; state.tab = prev.tab; state.rows = prev.rows; state.error = null; render(); if (state.view === "scrape") schedulePoll(); }
+    }
+    else if (name === "tab") {
+      var tab = el.getAttribute("data-tab"); state.tab = tab === state.tab && state.view !== "plan" ? null : tab; state.rows = ROWS; render();
+      if (state.tab === "offers" && !state.data.full) busy(function () { return allOffers({ snapshotId: state.data.snapshotId }); }, true);
+    }
+    else if (name === "more") { state.rows += 10; render(); }
+    else if (name === "game") {
+      var game = el.getAttribute("data-game"); if (game === state.game) return;
+      if (state.view === "overview") { state.game = game; render(); return; }
+      state.rows = ROWS;
+      busy(function () { state.game = game; return callTool("best_value", { gameId: game }); }, true);
+    }
+    else if (name === "market") { var g = el.getAttribute("data-game") || state.game; busy(function () { return callTool("best_value", { gameId: g }); }); }
+    else if (name === "scrape") { pollStarted = 0; busy(function () { return callTool("scrape", { game: state.game }); }); }
+    else if (name === "stop") busy(function () { return callTool("stop_scrape", { jobId: Number(el.getAttribute("data-job")) }); });
+    else if (name === "seller") busy(function () { return allOffers({ sellerId: el.getAttribute("data-seller"), gameId: state.game }); });
   });
 
   render();

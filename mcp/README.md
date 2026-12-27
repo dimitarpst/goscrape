@@ -27,9 +27,9 @@ Sign-in grants all three scopes; tools are registered per token scope, so a narr
 
 ## The app (MCP Apps)
 
-In AI apps that show MCP Apps (Claude does), the answer tools open goscrape inside the chat, in the website's look (its colours, Roboto, the Go Typeface wordmark, 28px cards, pill buttons): `best_value` the market (cheapest seller, sellers, best € per diamond, the Weekly Diamond Pass, every pack), `scrape` and `scrape_status` the scrape live (it polls until done, with Stop), `best_for_budget` and `best_for_target` what to buy, `get_snapshot` a seller's best offers, `get_overview` the sellers. Its buttons call the tools themselves: switch game, Scrape now, open a seller, back. Every offer opens on Kaleoz.
+In AI apps that show MCP Apps (Claude does), the answer tools open goscrape inside the chat, in the website's look (its colours, Roboto, the Go Typeface wordmark, pill buttons). It stays small, about 200 px: the answer first, and chips that open one list at a time, five rows and then more by tapping. `best_value` shows the market (cheapest seller; best deals, sellers, pack sizes, the Weekly Diamond Pass, bundles), `scrape` and `scrape_status` the scrape live (it polls until done, with Stop), `best_for_budget` and `best_for_target` what to buy, `get_snapshot` a seller's best offers, `get_overview` the sellers. Its buttons call the tools themselves: switch game, Scrape now, open a seller, back. The wordmark opens the website. Every offer opens on Kaleoz.
 
-The page is `ui/app.html`, one self-contained document (only Roboto comes from Google Fonts; the font, wordmark and currency pictures are inline). `npm run build:ui` builds it into `src/ui.generated.ts`; dev, test, typecheck and deploy run that first. `src/ui.ts` serves it as `ui://goscrape/<view>` resources (`text/html;profile=mcp-app`) and links each tool to its view (`_meta.ui.resourceUri`).
+The page is `ui/app.html`, one self-contained document (only Roboto comes from Google Fonts; the font and wordmark are inline). `npm run build:ui` builds it into `src/ui.generated.ts`; dev, test, typecheck and deploy run that first. `src/ui.ts` serves it as `ui://goscrape/<view>` resources (`text/html;profile=mcp-app`) and links each tool to its view (`_meta.ui.resourceUri`).
 
 ## Signing in
 
