@@ -2,7 +2,10 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { calculateCheckoutPrice, withCheckoutPrice } = require("../checkoutPricing");
 
-test("matches the supplied EUR card checkout", () => {
+test("matches real EUR card checkouts", () => {
+    assert.deepEqual(calculateCheckoutPrice("1.60"), {
+        listedPrice: "1.60", serviceFee: "0.34", price: "1.94"
+    });
     assert.deepEqual(calculateCheckoutPrice("23.09"), {
         listedPrice: "23.09", serviceFee: "1.29", price: "24.38"
     });
@@ -30,13 +33,13 @@ test("keeps legacy totals when the listed price is unknown", () => {
 
 test("rounds checkout to cents and keeps the displayed fee and total consistent", () => {
     assert.deepEqual(calculateCheckoutPrice("10.00"), {
-        listedPrice: "10.00", serviceFee: "0.69", price: "10.69"
+        listedPrice: "10.00", serviceFee: "0.71", price: "10.71"
     });
     for (const listed of [0.01, 1, 23.09, 99.99, 250]) {
         const result = calculateCheckoutPrice(listed);
         const total = Number(result.price);
         assert.equal(Math.round((total - Number(result.serviceFee)) * 100), Math.round(listed * 100));
-        assert.ok(Math.abs(total * 0.956 - 0.22 - listed) <= 0.005);
+        assert.ok(Math.abs(listed * 1.044 + 0.27 - total) <= 0.005);
     }
 });
 

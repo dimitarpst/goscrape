@@ -110,8 +110,8 @@ test("compare_snapshots: then and now per pack, the change in € per diamond, n
   assert.deepEqual([result.then.snapshotId, result.now.snapshotId], [1, 2]);
   const pricier = result.pricier[0];
   assert.equal(pricier.quantity, 56);
-  assert.deepEqual([pricier.then.price, pricier.now.price], [1.22, 1.27]);
-  assert.equal(pricier.pricePerDiamondChangePct, Number((((1.27 / 56 - 1.22 / 56) / (1.22 / 56)) * 100).toFixed(2)));
+  assert.deepEqual([pricier.then.price, pricier.now.price], [1.26, 1.3]);
+  assert.equal(pricier.pricePerDiamondChangePct, Number((((1.3 / 56 - 1.26 / 56) / (1.26 / 56)) * 100).toFixed(2)));
   assert.ok(result.cheaper.every((r) => r.pricePerDiamondChangePct! < 0));
   assert.equal(result.summary.unchanged, 1, "172 stayed the same");
   assert.deepEqual(result.newPacks.map((p) => p.quantity).sort((a, b) => a! - b!), [220, 2195]);
@@ -201,7 +201,7 @@ test("compare_purchase_options: the website's calculation, with a link on every 
   const { tools } = setup();
   const result = await tools.compare_purchase_options({ strategies: [{ label: "one 514", packs: [514] }, { packs: [257, 257] }] });
   const [single, split] = result.strategies;
-  assert.deepEqual([single.cheapest?.sellerId, single.cheapest?.totalPrice], [ELITE, "8.49"]);
+  assert.deepEqual([single.cheapest?.sellerId, single.cheapest?.totalPrice], [ELITE, "8.52"]);
   assert.deepEqual([split.cheapest?.sellerId, split.cheapest?.totalPrice], [INBLACK, "9.20"]);
   assert.deepEqual(split.unavailableOn, [{ sellerId: ELITE, seller: "Elitedias" }]);
   assert.equal((result.recommendation as { winningStrategy: string }).winningStrategy, "one 514");
@@ -210,7 +210,7 @@ test("compare_purchase_options: the website's calculation, with a link on every 
 });
 
 // The packs the planners may use from the fixture's latest snapshots (global, ≤ 2000, no pass), as [diamonds, cents].
-const ELITE_PACKS: [number, number][] = [[11, 43], [56, 127], [86, 164], [172, 326], [514, 849]];
+const ELITE_PACKS: [number, number][] = [[11, 47], [56, 130], [86, 168], [172, 330], [514, 852]];
 const INBLACK_PACKS: [number, number][] = [[11, 30], [56, 130], [86, 160], [257, 460], [514, 940]];
 
 function brute(packs: [number, number][], fits: (q: number, c: number) => boolean, better: (a: number[], b: number[]) => boolean, keep: (q: number) => boolean) {

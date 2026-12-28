@@ -69,9 +69,9 @@ test("a Top Up page's packs carry its region, their own link, and skip sold-out 
     assert.deepEqual(
         items.map((i) => [i.itemName, i.diamonds, i.listedPrice, i.price, i.region, i.listingUrl]),
         [
-            ["253 + 25 Bonus Diamonds (United States)", "278", "4.37", "4.80", "United States",
+            ["253 + 25 Bonus Diamonds (United States)", "278", "4.37", "4.83", "United States",
                 "https://www.kaleoz.com/seller/2064657/mobile-legends/mobile-legends-us-topup?item_id=315387"],
-            ["Weekly Diamond Pass (United States)", "220", "1.44", "1.74", "United States",
+            ["Weekly Diamond Pass (United States)", "220", "1.44", "1.77", "United States",
                 "https://www.kaleoz.com/seller/2064657/mobile-legends/mobile-legends-us-topup?item_id=315389"]
         ]
     );
