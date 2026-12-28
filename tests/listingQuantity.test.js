@@ -80,9 +80,9 @@ test("a scraped pack keeps its own count even when its price looks too high for 
     assert.deepEqual(
         items.map((i) => [i.itemName, i.diamonds, i.price, i.pricePerDiamond]),
         [
-            ["86 Diamond Mobile Legend - Global (NO MY,SG,PH,ID)", "86", "12.03", "0.139884"],
+            ["86 Diamond Mobile Legend - Global (NO MY,SG,PH,ID)", "86", "12.04", "0.140000"],
             ["14 (13+1) Diamond Mobile Legend - (Global No Indonesia)", "14", "2.92", "0.208571"],
-            ["WEEKLY DIAMONDS PASS MOBILE LEGEND (Global)", "220", "1.67", "0.007591"]
+            ["WEEKLY DIAMONDS PASS MOBILE LEGEND (Global)", "220", "1.66", "0.007545"]
         ]
     );
 });

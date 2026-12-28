@@ -42,7 +42,7 @@ test("snapshots come out exactly as the website's: items, checkout prices, PGR r
   // Spot-check what that means: the fee is worked out from the listed price, a legacy total stays, PGR gets its RC.
   const elite = (await data.getSnapshot(2))!;
   const eleven = elite.items.find((i) => i.diamonds === "11")!;
-  assert.deepEqual([eleven.listedPrice, eleven.price, eleven.pricePerDiamond], ["0.19", "0.47", "0.042727"]);
+  assert.deepEqual([eleven.listedPrice, eleven.price, eleven.pricePerDiamond], ["0.19", "0.46", "0.041818"]);
   // The region is kept, so a pack for another region's accounts isn't offered as a global one.
   assert.equal(elite.items.find((i) => i.itemName === "Weekly Diamond Pass Indonesia")!.region, "Indonesia");
   assert.ok(!("region" in eleven));

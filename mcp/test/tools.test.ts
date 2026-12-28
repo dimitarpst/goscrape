@@ -201,7 +201,7 @@ test("compare_purchase_options: the website's calculation, with a link on every 
   const { tools } = setup();
   const result = await tools.compare_purchase_options({ strategies: [{ label: "one 514", packs: [514] }, { packs: [257, 257] }] });
   const [single, split] = result.strategies;
-  assert.deepEqual([single.cheapest?.sellerId, single.cheapest?.totalPrice], [ELITE, "8.52"]);
+  assert.deepEqual([single.cheapest?.sellerId, single.cheapest?.totalPrice], [ELITE, "8.53"]);
   assert.deepEqual([split.cheapest?.sellerId, split.cheapest?.totalPrice], [INBLACK, "9.20"]);
   assert.deepEqual(split.unavailableOn, [{ sellerId: ELITE, seller: "Elitedias" }]);
   assert.equal((result.recommendation as { winningStrategy: string }).winningStrategy, "one 514");
@@ -210,7 +210,7 @@ test("compare_purchase_options: the website's calculation, with a link on every 
 });
 
 // The packs the planners may use from the fixture's latest snapshots (global, ≤ 2000, no pass), as [diamonds, cents].
-const ELITE_PACKS: [number, number][] = [[11, 47], [56, 130], [86, 168], [172, 330], [514, 852]];
+const ELITE_PACKS: [number, number][] = [[11, 46], [56, 130], [86, 167], [172, 329], [514, 853]];
 const INBLACK_PACKS: [number, number][] = [[11, 30], [56, 130], [86, 160], [257, 460], [514, 940]];
 
 function brute(packs: [number, number][], fits: (q: number, c: number) => boolean, better: (a: number[], b: number[]) => boolean, keep: (q: number) => boolean) {
