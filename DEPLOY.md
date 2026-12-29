@@ -10,8 +10,8 @@ feature. `ALLOWED_EMAILS` limits who can sign in.
 1. Run `supabase/migrations/restrict-public-access.sql` in the existing
    Supabase project's SQL Editor. It removes anonymous direct database access
    without deleting data. Use a server secret / service_role key in the app.
-2. Rotate the Supabase secret previously shared in chat; set the replacement
-   in Render's environment, never in source code or a frontend variable.
+2. Set the Supabase server secret in Render's environment, never in source
+   code or a frontend variable.
 3. Commit and push the deployment files and pricing fix to GitHub.
 
 ## Render
